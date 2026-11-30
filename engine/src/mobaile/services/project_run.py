@@ -35,7 +35,6 @@ import json
 import logging
 import os
 import re
-import signal
 import subprocess
 import threading
 import time
@@ -43,6 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from mobaile import compat
 from mobaile.adapters.scrcpy import ScrcpyRecording
 from mobaile.domain.errors import EngineError
 from mobaile.domain.models import Platform
@@ -63,10 +63,8 @@ PASSED, FAILED, INDETERMINATE, CANCELLED = "passed", "failed", "indeterminate", 
 MAX_LINE_CHARS = 4000
 MAX_CONSOLE_BYTES = 50 * 1024 * 1024
 # Prazos de cada degrau da parada: SIGINT (o behave fecha o cenário), SIGTERM,
-# SIGKILL.
-STOP_STEPS: tuple[tuple[signal.Signals, float], ...] = (
-    (signal.SIGINT, 3.0), (signal.SIGTERM, 3.0), (signal.SIGKILL, 2.0),
-)
+# SIGKILL. No Windows: CTRL_BREAK, `taskkill /T` e `taskkill /T /F`.
+STOP_STEPS: tuple[tuple[str, float], ...] = compat.STOP_LADDER
 # Depois que o processo principal sai, quanto o leitor espera o resto da
 # saída. Se um neto segurar o pipe além disso, o grupo é encerrado.
 DRAIN_AFTER_EXIT_S = 3.0
@@ -353,7 +351,7 @@ class ProjectRun:
     # ---------------------------------------------------------------- início
 
     def start(self) -> None:
-        fd = os.open(self.folder / CONSOLE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd = compat.open_no_follow(self.folder / CONSOLE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         self._console = os.fdopen(fd, "w", encoding="utf-8", errors="replace")
         self.started_at = self._clock()
         self._starting = True
@@ -373,8 +371,9 @@ class ProjectRun:
         try:
             self._process = subprocess.Popen(
                 self.command, cwd=str(self.cwd), env=self._env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **compat.new_process_group_kwargs(),
             )
+            compat.track_process_group(self._process)
         except OSError as exc:
             if self.video is not None:
                 self.video.stop()
@@ -471,25 +470,18 @@ class ProjectRun:
     def _group_alive(self) -> bool:
         if self._process is None:
             return False
-        self._process.poll()
-        try:
-            os.killpg(self._process.pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
+        return compat.group_alive(self._process)
 
     def _kill_group(self) -> bool:
         """SIGINT, SIGTERM e SIGKILL no grupo, com prazos curtos. Devolve se o grupo acabou."""
         processo = self._process
         if processo is None:
             return True
-        for sinal, prazo in STOP_STEPS:
+        for degrau, prazo in STOP_STEPS:
             if not self._group_alive():
                 return True
             try:
-                os.killpg(processo.pid, sinal)
+                compat.signal_process_group(processo, degrau)
             except ProcessLookupError:
                 return True
             except PermissionError as exc:

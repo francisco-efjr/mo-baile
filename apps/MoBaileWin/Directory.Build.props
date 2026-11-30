@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Front Windows do Mo baile (ADR 0009). A versão vem do VERSION da raiz, a
+    fonte única (docs/VERSIONAMENTO.md): não há cópia para esquecer de subir.
+  -->
+  <PropertyGroup>
+    <MoBaileRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))</MoBaileRoot>
+    <Version>$([System.IO.File]::ReadAllText('$(MoBaileRoot)/VERSION').Trim())</Version>
+    <Product>Mo baile</Product>
+    <Company>Mo baile</Company>
+    <Authors>Francisco Edson Ferreira Junior</Authors>
+    <Copyright>MIT</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Portão de qualidade: aviso do compilador e dos analisadores reprova o build. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

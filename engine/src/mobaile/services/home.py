@@ -78,6 +78,10 @@ def data_dir() -> Path:
         return Path(override).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Mo baile"
+    if sys.platform == "win32":
+        # %APPDATA% (Roaming): o que o usuário guardou acompanha o perfil dele.
+        raw = os.environ.get("APPDATA")
+        return (Path(raw) if raw else Path.home() / "AppData" / "Roaming") / "Mo baile"
     return Path.home() / ".mobaile"
 
 

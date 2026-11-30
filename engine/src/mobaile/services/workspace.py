@@ -21,6 +21,7 @@ import os
 import pathlib
 from typing import Any
 
+from mobaile import compat
 from mobaile.domain.errors import FileChangedError, InvalidInputError
 from mobaile.security.paths import write_file_atomic
 
@@ -128,7 +129,7 @@ def _erro_de_disco(exc: OSError, relativo: Any) -> InvalidInputError:
 
 def _ler_limitado(alvo: pathlib.Path) -> tuple[bytes, os.stat_result]:
     """Le sem seguir link e sem passar do limite, mesmo se o arquivo crescer."""
-    fd = os.open(alvo, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = compat.open_no_follow(alvo, os.O_RDONLY)
     with os.fdopen(fd, "rb") as entrada:
         info = os.fstat(entrada.fileno())
         if info.st_size > LIMITE_BYTES:

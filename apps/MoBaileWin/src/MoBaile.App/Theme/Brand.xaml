@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Identidade do Mo baile no Fluent do Windows: o acento "Praia" do app do Mac
+  (#C2456E) no lugar do acento do sistema, e as cores de estado com o mesmo
+  contraste da paleta clara e escura (ContrastTests no Mac).
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="MbSuccessBrush" Color="#3E7A45" />
+            <SolidColorBrush x:Key="MbWarningBrush" Color="#8A6100" />
+            <SolidColorBrush x:Key="MbDangerBrush" Color="#D70015" />
+            <SolidColorBrush x:Key="MbInfoBrush" Color="#1F6F92" />
+            <SolidColorBrush x:Key="MbAccentTextBrush" Color="#B23A63" />
+            <SolidColorBrush x:Key="MbDeviceBezelBrush" Color="#0B0C14" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="MbSuccessBrush" Color="#8FD685" />
+            <SolidColorBrush x:Key="MbWarningBrush" Color="#F5C451" />
+            <SolidColorBrush x:Key="MbDangerBrush" Color="#FF6961" />
+            <SolidColorBrush x:Key="MbInfoBrush" Color="#9BDCF3" />
+            <SolidColorBrush x:Key="MbAccentTextBrush" Color="#F389A9" />
+            <SolidColorBrush x:Key="MbDeviceBezelBrush" Color="#0B0C14" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="MbSuccessBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="MbWarningBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="MbDangerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="MbInfoBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="MbAccentTextBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="MbDeviceBezelBrush" Color="{ThemeResource SystemColorWindowColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <Color x:Key="SystemAccentColor">#C2456E</Color>
+    <Color x:Key="SystemAccentColorLight1">#CC5079</Color>
+    <Color x:Key="SystemAccentColorLight2">#F389A9</Color>
+    <Color x:Key="SystemAccentColorLight3">#FFB3C9</Color>
+    <Color x:Key="SystemAccentColorDark1">#A8365C</Color>
+    <Color x:Key="SystemAccentColorDark2">#8E2A4C</Color>
+    <Color x:Key="SystemAccentColorDark3">#6E1F3A</Color>
+
+
+</ResourceDictionary>

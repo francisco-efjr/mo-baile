@@ -13,6 +13,7 @@ import os
 import pathlib
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -229,7 +230,7 @@ class TestAnalise:
         (copia / ".venv" / "bin" / "python").write_text("")
         resultado = servico.inspect(servico.open(str(copia))["id"])
         assert resultado["interpreter"]["source"] == "venv"
-        assert resultado["interpreter"]["path"].endswith(".venv/bin/python")
+        assert Path(resultado["interpreter"]["path"]).as_posix().endswith(".venv/bin/python")
         assert resultado["run_configuration"] is None
 
     def test_sem_interpretador_nenhum_e_null(self, servico, copia):

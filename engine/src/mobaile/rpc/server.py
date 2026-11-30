@@ -30,7 +30,6 @@ import os
 import pathlib
 import queue
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -43,7 +42,7 @@ from typing import Any, NamedTuple
 
 from PIL import Image
 
-from mobaile import __version__
+from mobaile import __version__, compat
 from mobaile.adapters import ios_device_log
 from mobaile.adapters.adb import ADBBridge
 from mobaile.adapters.analytics_logcat import FirebaseAnalyticsListener
@@ -1414,7 +1413,7 @@ class EngineServer:
     def scrcpy_start(self, params: dict[str, Any]) -> dict[str, Any]:
         """Inicia espelhamento nativo a 60 FPS via scrcpy."""
         if not self.scrcpy.is_available():
-            raise EngineError("Binário do scrcpy não encontrado. Instale com 'brew install scrcpy'.")
+            raise EngineError("Binário do scrcpy não encontrado. Instale com 'brew install scrcpy' (macOS) ou 'winget install Genymobile.scrcpy' (Windows).")
 
         device = self._require_device()
         # A janela do scrcpy repassa toque e tecla ao aparelho.
@@ -3049,11 +3048,14 @@ _fault_file = None
 
 def _open_private(path: pathlib.Path, *, truncate: bool = False):
     """Abre para acrescentar, so para o dono (0600), sem seguir symlink."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if truncate else os.O_APPEND)
+    if compat.is_link_like(path):
+        # No Windows nao ha O_NOFOLLOW: o link e recusado pelo caminho.
+        raise OSError(f"Log recusado (link): {path}")
+    flags = os.O_WRONLY | os.O_CREAT | compat.O_NOFOLLOW | (os.O_TRUNC if truncate else os.O_APPEND)
     fd = os.open(path, flags, 0o600)
     try:
         # Arquivo de versao anterior, ou criado sob outro umask, fica so com o dono.
-        os.fchmod(fd, 0o600)
+        compat.fchmod(fd, 0o600)
         return os.fdopen(fd, "w" if truncate else "a", encoding="utf-8")
     except OSError:
         os.close(fd)
@@ -3167,21 +3169,17 @@ def configure_logging(stream=None) -> str | None:
 
 
 def serve() -> None:
+    # Antes de tudo: no Windows o stdio nasce em cp1252 e com CRLF.
+    compat.configure_stdio_for_protocol()
     log_path = configure_logging()
     server = EngineServer(log_path=log_path)
 
-    def ao_receber_sigterm(_signum, _frame) -> None:
-        """SIGTERM vira pedido de parada, nunca excecao.
-
-        O front manda `engine.shutdown` e logo depois SIGTERM. O tratador
-        padrao mataria o processo no meio do desmonte, e levantar `SystemExit`
-        tambem: a excecao cai onde a thread principal estiver, inclusive dentro
-        do `shutdown()`, e o proxy do aparelho, o `adb reverse` e o MP4 ficavam
-        pela metade. Aqui o sinal so pede a parada, e os seguintes sao ignorados
-        para que nada interrompa o desmonte.
-        """
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        server.request_stop()
-
-    signal.signal(signal.SIGTERM, ao_receber_sigterm)
+    # SIGTERM (e, no Windows, CTRL_BREAK) vira pedido de parada, nunca excecao.
+    # O front manda `engine.shutdown` e logo depois o sinal. O tratador padrao
+    # mataria o processo no meio do desmonte, e levantar `SystemExit` tambem: a
+    # excecao cai onde a thread principal estiver, inclusive dentro do
+    # `shutdown()`, e o proxy do aparelho, o `adb reverse` e o MP4 ficavam pela
+    # metade. Aqui o sinal so pede a parada, e os seguintes sao ignorados para
+    # que nada interrompa o desmonte.
+    compat.install_stop_handler(server.request_stop)
     server.serve_forever()

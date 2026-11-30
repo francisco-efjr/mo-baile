@@ -502,12 +502,16 @@ class FlowExecution(threading.Thread):
                     # DEVNULL evita que o filho consuma linhas do canal RPC.
                     stdin=subprocess.DEVNULL,
                     text=True,
+                    # O script imprime emoji. Sem UTF-8 explicito, o Windows
+                    # leria e gravaria em cp1252 e o filho morreria no `print`.
+                    encoding="utf-8",
+                    errors="replace",
                     bufsize=1,
                     universal_newlines=True,
                     # Herda o ambiente (o PYTHONPYCACHEPREFIX da MEL-2 depende
                     # disso) e liga o marcador de passo, que fora do motor fica
                     # calado.
-                    env={**os.environ, "MOBAILE_STEP_MARKER": "1"},
+                    env={**os.environ, "MOBAILE_STEP_MARKER": "1", "PYTHONIOENCODING": "utf-8"},
                 )
 
             for line in iter(proc.stdout.readline, ""):

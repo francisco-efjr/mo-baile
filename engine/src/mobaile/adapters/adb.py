@@ -18,6 +18,7 @@ import threading
 
 from PIL import Image
 
+from mobaile import compat
 from mobaile.config import settings
 from mobaile.domain.errors import InvalidInputError, ToolNotFoundError
 from mobaile.domain.models import Device, Platform
@@ -77,28 +78,15 @@ class ADBBridge:
 
     @staticmethod
     def _locate_adb() -> str:
-        candidates = [
-            shutil.which("adb"),
-            "/opt/homebrew/bin/adb",
-            "/usr/local/bin/adb",
-            os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"),
-        ]
-        for path in candidates:
-            if path and os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
+        found = compat.find_tool("adb", sdk_subdir="platform-tools")
+        if found:
+            return found
         logger.warning("adb não localizado nos caminhos conhecidos; usando PATH.")
         return "adb"
 
     @staticmethod
     def _locate_emulator() -> str | None:
-        candidates = [
-            shutil.which("emulator"),
-            os.path.expanduser("~/Library/Android/sdk/emulator/emulator"),
-        ]
-        for path in candidates:
-            if path and os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
-        return None
+        return compat.find_tool("emulator", sdk_subdir="emulator")
 
     def is_available(self) -> bool:
         """Metodo, e nao property, para casar com ScrcpyManager.is_available()."""

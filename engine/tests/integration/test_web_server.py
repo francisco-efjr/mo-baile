@@ -239,8 +239,10 @@ runpy.run_module("mobaile.web", run_name="__main__", alter_sys=True)
 class TestPortabilidadeSimulada(unittest.TestCase):
     def test_sobe_sem_apis_posix_nem_macos(self):
         proc = subprocess.Popen(
-            [sys.executable, "-I", "-c", BOOT.format(src=str(SRC))],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            # -X utf8: com -I o PYTHONUTF8 do ambiente não vale, e o Windows
+            # gravaria o acento da saída em cp1252.
+            [sys.executable, "-I", "-X", "utf8", "-c", BOOT.format(src=str(SRC))],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
         )
         try:
             url = ""

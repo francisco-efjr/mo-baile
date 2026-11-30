@@ -5,6 +5,122 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.2] - 2026-11-30
+
+Segunda rodada do CI do Windows. A suíte do motor foi de 173 falhas para 15, e
+estas correções fecham as que eram defeito de verdade no Windows.
+
+### Corrigido
+
+- **A Execução não terminava no Windows** quando o projeto deixava um processo
+  filho de pé (um Appium, um `sleep`) segurando a saída. O processo do projeto
+  agora entra num Job Object, que a parada encerra com a árvore inteira, mesmo
+  depois que o principal saiu (`compat.track_process_group`).
+- **Interpretador do projeto no Windows:**
+  - "executável" agora segue a extensão (`PATHEXT`), e não o
+    `os.access(X_OK)`, que no Windows diz sim para qualquer arquivo;
+  - o venv é procurado também em `Scripts\python.exe`.
+- **App WinUI, primeiro build:**
+  - o dicionário de tema tinha itens antes e depois do `ThemeDictionaries`
+    (WMC0035);
+  - os estilos passaram para o `App.xaml`;
+  - as funções do `x:Bind` agora são qualificadas;
+  - entrou o `EnableMsixTooling`, para os `Assets` de um app sem pacote.
+
+### Mudado
+
+- Os testes que dependem de permissão POSIX, de ferramenta falsa em shell ou
+  do PyCharm do macOS são pulados no Windows, com o motivo à vista no
+  `conftest.py`. Também é pulada a janela entre conferir e abrir, que o ADR
+  0009 já registrava.
+
+## [3.29.1] - 2026-11-30
+
+Correções da primeira rodada do CI do Windows. O núcleo C# e o motor real,
+sob o cliente C#, já tinham passado no Windows.
+
+### Corrigido
+
+- **O código do app WinUI não tinha ido no commit.** A regra `*.app/` do
+  `.gitignore`, feita para os bundles do Mac, pegava a pasta `MoBaile.App/`,
+  porque o Git do macOS não diferencia maiúsculas de minúsculas.
+- **Leituras e gravações que ainda usavam API só do POSIX:**
+  - os arquivos do projeto (aba Execução) usavam `O_DIRECTORY` e `dir_fd`;
+  - o `console.log` da execução e o rastro de sincronia dos flows usavam
+    `O_NOFOLLOW` e `getuid`;
+  - a leitura do editor de Page Objects usava `O_NOFOLLOW`.
+
+  Agora passam por `mobaile.compat.open_no_follow` e `owned_by_me`.
+- **Porta ocupada no proxy, no Windows.** O `SO_REUSEADDR` deixava o proxy
+  "subir" numa porta já ocupada, e o tráfego ia para o outro processo. No
+  Windows ele não é mais ligado.
+
+### Mudado
+
+- **A suíte do motor roda no Windows.**
+  - Nos testes, o `HOME` isola a casa do usuário também no Windows.
+  - O que não se aplica ao Windows fica numa lista única no `conftest.py`, com
+    o motivo de cada item: bits de permissão POSIX, ferramentas falsas em shell
+    script e ferramentas só do macOS.
+
+## [3.29.0] - 2026-11-30
+
+Primeira versão para Windows: um app nativo em WinUI 3 com o mesmo motor do
+Mac. O motor passou a rodar no Windows, e o contrato agora é conferido também
+em C#. A decisão e as alternativas estão no
+[ADR 0009](docs/adr/0009-app-windows-winui.md), e o guia em
+[docs/WINDOWS.md](docs/WINDOWS.md).
+
+### Adicionado
+
+- **App do Windows** (`apps/MoBaileWin`), para Windows 10 e 11, x64 e ARM64:
+  - Telas: Início, Espelho e Hierarquia Android (toque, digitação, inspeção e
+    filtro), Analytics ao vivo, Relatório (auditoria e exportação), Ambiente e
+    Ajuda.
+  - Mica, identidade Praia no acento e atalhos Ctrl+0 a Ctrl+4 e F1.
+  - O motor desce em ordem ao fechar a janela e pausa o espelho com ela
+    minimizada.
+- **Pacote sem instalar nada:**
+  - zip com `MoBaile.exe`, .NET e Windows App SDK embutidos;
+  - Python 3.13.17 oficial conferido por SHA-256, com o `sys.path` fechado;
+  - Pillow e requests em versões fixas.
+
+  `tools/package_windows_app.ps1` gera o zip, e
+  `tools/windows/verify_windows_app.py` confere a versão, que o motor é idêntico
+  e o handshake.
+- **`MoBaile.Core`**, com 45 testes que rodam em qualquer sistema:
+  - cliente JSON-RPC com prazo por método, `$/cancelRequest` e queda do motor;
+  - contrato pelas mesmas fixtures do Swift;
+  - motor real ponta a ponta;
+  - projeção do toque, view models e guias da Ajuda.
+- **Workflow Windows** no CI:
+  - a suíte do motor no `windows-latest` (Python 3.12 e 3.13);
+  - o núcleo C# no Windows e no Linux;
+  - o pacote x64 e arm64 conferido;
+  - o `MoBaile.exe` aberto, com o motor subindo como filho.
+- `make test-dotnet`.
+
+### Mudado
+
+- **Motor portável.** O que muda entre sistemas fica em `mobaile/compat.py`:
+  - **Links:** sem `O_NOFOLLOW`, link simbólico e junção do NTFS são recusados
+    pelo caminho.
+  - **Escrita atômica:** sem `dir_fd`.
+  - **Parada da Execução:** CTRL_BREAK, depois `taskkill /T` e
+    `taskkill /T /F`.
+  - **stdio do protocolo:** UTF-8 com LF.
+  - **Pastas:** logs em `%LOCALAPPDATA%\Mo baile\Logs` e dados em
+    `%APPDATA%\Mo baile`.
+  - **Ferramentas:** o adb e o scrcpy também são procurados no SDK do Android e
+    no winget.
+- O script do flow roda com stdio em UTF-8, para o emoji do log não derrubar o
+  filho no Windows.
+
+### Corrigido
+
+- O motor não subia no Windows: o `signal.SIGKILL` no nível do módulo
+  `project_run` derrubava o import antes de qualquer tela.
+
 ## [3.28.0] - 2026-11-19
 
 Fecha a conferência dos eventos de vendas on-line do GA4 e refaz a edição e a

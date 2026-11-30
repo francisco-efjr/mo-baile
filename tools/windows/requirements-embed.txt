@@ -1,0 +1,9 @@
+# Pacotes do motor dentro do Python embutido do app do Windows (ADR 0009).
+# Versões fixas: o pacote sai igual em toda máquina. Atualize junto com o
+# .venv e rode o job "App Windows" do CI.
+Pillow==13.0.0
+requests==2.34.2
+urllib3==2.8.0
+idna==3.20
+certifi==2026.10.23
+charset-normalizer==3.5.2

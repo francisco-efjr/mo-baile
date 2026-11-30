@@ -35,6 +35,7 @@ import urllib.parse
 from collections import deque
 from collections.abc import Callable
 
+from mobaile import compat
 from mobaile.config import settings
 from mobaile.domain.models import NetworkEvent
 from mobaile.security import redact_body, redact_headers, redact_url
@@ -484,7 +485,10 @@ class ProxyRequestHandler(socketserver.BaseRequestHandler):
 
 
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    allow_reuse_address = True
+    # No POSIX, religar logo depois de parar (TIME_WAIT). No Windows o
+    # SO_REUSEADDR deixa dois processos na mesma porta: o proxy "subia" numa
+    # porta ocupada e o tráfego ia para o outro.
+    allow_reuse_address = not compat.IS_WINDOWS
     daemon_threads = True
 
     def __init__(self, server_address, RequestHandlerClass, interceptor_ref):

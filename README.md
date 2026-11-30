@@ -193,11 +193,19 @@ O app Tk em `apps/tk-legacy/` está **congelado**: não recebe recurso novo, só
 correção de defeito grave. O produto é o app nativo
 ([ADR 0005](docs/adr/0005-app-tk-congelado.md)).
 
-## Windows e Linux
+## Windows
 
-O app nativo é só para macOS. Fora dele, o **Relatório** (auditar um log contra
-a spec) e a leitura de um **logcat salvo** do Analytics rodam no navegador,
-servidos pelo próprio motor, só nesta máquina:
+Desde a 3.29.0 há um app nativo para Windows 10 e 11, em WinUI 3, com o mesmo
+motor do Mac. Ele traz Início, Espelho e Hierarquia Android, Analytics,
+Relatório, Ambiente e Ajuda, e não precisa instalar Python nem .NET. O que ele
+cobre, como instalar e onde ficam os logs estão em [docs/WINDOWS.md](docs/WINDOWS.md)
+e no [ADR 0009](docs/adr/0009-app-windows-winui.md).
+
+## Linux, ou Windows sem o app
+
+Fora do app, o **Relatório** (auditar um log contra a spec) e a leitura de um
+**logcat salvo** do Analytics rodam no navegador, servidos pelo próprio motor,
+só nesta máquina:
 
 ```bash
 python -m mobaile.web
@@ -254,7 +262,10 @@ engine holds all the logic; the SwiftUI front end talks to it over JSON-RPC.
   Help > Report a Problem in the app or by opening an issue.
 - **Requirements:** Apple Silicon Mac, macOS 14+, Python 3.10+ with Pillow and
   requests; `adb` for Android; Xcode and Appium (XCUITest/WebDriverAgent) for iOS.
-- **Windows/Linux:** the Report and saved-logcat Analytics run in the browser via
+- **Windows:** native WinUI 3 app (Windows 10/11, x64 and ARM64) with Home,
+  Android mirror and hierarchy, Analytics, Report, Environment and Help; Python
+  and .NET are bundled (see docs/WINDOWS.md).
+- **Linux:** the Report and saved-logcat Analytics run in the browser via
   `python -m mobaile.web` (local only, see docs/INSTALACAO.md).
 - **Updates:** the app checks GitHub Releases once a day (can be turned off).
 - **Install:** run

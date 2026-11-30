@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mobaile import compat
 from mobaile.domain.errors import InvalidInputError
 from mobaile.security import parse_untrusted_xml, validate_input_dir, validate_input_file
 from mobaile.security.paths import write_file_atomic
@@ -166,6 +167,12 @@ def read_project_text(root: Path, relative: str | Path) -> str:
     # Desce componente por componente com `dir_fd` e `O_NOFOLLOW`: uma pasta
     # trocada por link entre a conferência e a abertura não é atravessada
     # (SEC-B1-06), porque não há conferência separada da abertura.
+    if compat.IS_WINDOWS:
+        # Sem `dir_fd` no Windows: cada componente é conferido pelo caminho
+        # (link e junção recusados) antes de descer. Fica uma janela entre
+        # conferir e abrir que o `dir_fd` fecha no POSIX; criar link no
+        # Windows pede privilégio de administrador ou o Modo de Desenvolvedor.
+        return _read_text_by_path(Path(root), partes, relative)
     try:
         pasta = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
@@ -184,6 +191,28 @@ def read_project_text(root: Path, relative: str | Path) -> str:
             raise _open_error(relative, exc) from exc
     finally:
         os.close(pasta)
+    with os.fdopen(fd, "rb") as arquivo:
+        info = os.fstat(arquivo.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ProjectFileError(f"{relative} não é um arquivo comum.")
+        if info.st_size > MAX_FILE_BYTES:
+            raise ProjectFileError(f"{relative} passa de 1 MB; o Mo baile não lê arquivos desse tamanho.")
+        dados = arquivo.read(MAX_FILE_BYTES + 1)
+    if len(dados) > MAX_FILE_BYTES:
+        raise ProjectFileError(f"{relative} passa de 1 MB; o Mo baile não lê arquivos desse tamanho.")
+    return dados.decode("utf-8", errors="replace")
+
+
+def _read_text_by_path(root: Path, partes: tuple[str, ...], relative: str | Path) -> str:
+    atual = root
+    for parte in partes:
+        atual = atual / parte
+        if compat.is_link_like(atual):
+            raise _open_error(relative, OSError(errno.ELOOP, "Link recusado", str(atual)))
+    try:
+        fd = compat.open_no_follow(atual, os.O_RDONLY)
+    except OSError as exc:
+        raise _open_error(relative, exc) from exc
     with os.fdopen(fd, "rb") as arquivo:
         info = os.fstat(arquivo.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -494,7 +523,7 @@ class ProjectPlan:
             "interpreter": {
                 "path": self.interpreter, "source": self.interpreter_source,
                 "exists": bool(self.interpreter and os.path.isfile(self.interpreter)
-                               and os.access(self.interpreter, os.X_OK)),
+                               and compat.is_executable(self.interpreter)),
                 "candidates": [dict(c) for c in self.candidates],
             },
             "working_dir": str(self.working_dir),
@@ -927,8 +956,7 @@ def _pick_run_configuration(configs: list[dict[str, Any]], root: Path, entry: st
 def _venv_python(root: Path) -> str | None:
     for nome in (".venv", "venv"):
         if _exists_plain(root, f"{nome}/pyvenv.cfg") and (root / nome / "pyvenv.cfg").is_file():
-            for binario in ("python", "python3"):
-                caminho = root / nome / "bin" / binario
+            for caminho in compat.venv_python_candidates(root / nome):
                 if caminho.exists():
                     return str(caminho)
     return None
@@ -1020,7 +1048,7 @@ def find_candidate_pythons(paths: Iterable[str] = CANDIDATE_PYTHONS) -> list[dic
     vistos: set[str] = set()
     for bruto in paths:
         caminho = os.path.expanduser(bruto)
-        if not (os.path.isfile(caminho) and os.access(caminho, os.X_OK)):
+        if not compat.is_executable(caminho):
             continue
         real = os.path.realpath(caminho)
         if real in vistos:
@@ -1048,7 +1076,7 @@ def validate_interpreter_path(raw: object) -> str:
     if ".." in Path(caminho).parts:
         raise InvalidInputError(f"Caminho de interpretador com '..' não é aceito: {raw}")
     validate_input_file(caminho, label="interpretador", max_bytes=_INTERPRETER_MAX_BYTES)
-    if not os.access(caminho, os.X_OK):
+    if not compat.is_executable(caminho):
         raise InvalidInputError(f"O interpretador não é executável: {caminho}")
     return os.path.normpath(caminho)
 

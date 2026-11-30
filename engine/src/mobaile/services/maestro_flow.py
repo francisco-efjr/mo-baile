@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from mobaile import compat
 from mobaile.config import settings
 from mobaile.domain.errors import EngineError, InvalidInputError
 from mobaile.domain.models import AutomationStep, LocatorStrategy, UIElement
@@ -1497,7 +1498,7 @@ def salvar_rastro(rastro: list[tuple[float, str]], base: Path, mascarar: Callabl
     if base.is_symlink():
         raise OSError(f"Pasta do rastro recusada (symlink): {base}")
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if base.is_symlink() or not base.is_dir() or base.stat().st_uid != os.getuid():
+    if compat.is_link_like(base) or not base.is_dir() or not compat.owned_by_me(base.stat()):
         raise OSError(f"Pasta do rastro recusada: {base}")
     pasta = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=base))
     resumo = []
@@ -1515,8 +1516,8 @@ def salvar_rastro(rastro: list[tuple[float, str]], base: Path, mascarar: Callabl
 
 
 def _gravar_privado(caminho: Path, texto: str) -> None:
-    fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as arquivo:
+    fd = compat.open_no_follow(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as arquivo:
         arquivo.write(texto)
 
 

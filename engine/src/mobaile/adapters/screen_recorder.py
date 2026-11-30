@@ -15,12 +15,12 @@ e educado e espera o processo fechar o arquivo.
 from __future__ import annotations
 
 import logging
-import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from mobaile import compat
 from mobaile.domain.errors import EngineError, InvalidInputError, ToolNotFoundError
 from mobaile.domain.models import Platform
 from mobaile.security import validate_device_id
@@ -105,6 +105,7 @@ class ScreenRecorder:
                 # linhas do protocolo. O sintoma e a chamada seguinte nunca
                 # responder — no app, janela travada sem erro.
                 stdin=subprocess.DEVNULL,
+                **compat.interruptible_kwargs(),
             )
         except FileNotFoundError as exc:
             ferramenta = "xcrun" if platform is Platform.IOS else "adb"
@@ -175,7 +176,7 @@ class ScreenRecorder:
         if processo is None or processo.poll() is not None:
             return
         try:
-            processo.send_signal(signal.SIGINT)
+            compat.interrupt_process(processo)
             processo.wait(timeout=PRAZO_PARA_FECHAR)
         except subprocess.TimeoutExpired:
             logger.warning("Gravacao nao encerrou no prazo; encerrando a forca.")

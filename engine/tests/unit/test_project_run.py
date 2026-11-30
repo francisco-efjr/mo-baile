@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import textwrap
 import time
@@ -187,9 +188,7 @@ class TestExecucao:
         assert fim[0]["status"] == "cancelled"
         limite = time.monotonic() + 5
         while time.monotonic() < limite:
-            try:
-                os.kill(neto, 0)
-            except ProcessLookupError:
+            if not _vivo(neto):
                 break
             time.sleep(0.1)
         else:
@@ -347,3 +346,15 @@ class TestPasta:
         assert primeira != segunda
         assert primeira.parent == segunda.parent == tmp_path / "projeto-exemplo-behave"
         assert segunda.name == primeira.name + "-2"
+
+
+def _vivo(pid: int) -> bool:
+    """O processo existe? `os.kill(pid, 0)` no POSIX; `tasklist` no Windows."""
+    if sys.platform == "win32":
+        saida = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in saida
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
