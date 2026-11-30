@@ -33,6 +33,9 @@ DerivedData/
 
 # Artefatos de empacotamento: gerados por tools/package_macos_app.sh
 *.app/
+# ...mas não o projeto WinUI: o Git do macOS ignora maiúsculas, e `*.app/`
+# pegava `MoBaile.App/` (o código do app do Windows ficava fora do commit).
+!apps/MoBaileWin/src/MoBaile.App/
 
 # Editores
 .idea/

@@ -351,7 +351,7 @@ class ProjectRun:
     # ---------------------------------------------------------------- início
 
     def start(self) -> None:
-        fd = os.open(self.folder / CONSOLE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd = compat.open_no_follow(self.folder / CONSOLE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         self._console = os.fdopen(fd, "w", encoding="utf-8", errors="replace")
         self.started_at = self._clock()
         self._starting = True

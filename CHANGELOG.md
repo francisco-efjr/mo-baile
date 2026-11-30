@@ -5,6 +5,35 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.1] - 2026-11-30
+
+Correções da primeira rodada do CI do Windows. O núcleo C# e o motor real,
+sob o cliente C#, já tinham passado no Windows.
+
+### Corrigido
+
+- **O código do app WinUI não tinha ido no commit.** A regra `*.app/` do
+  `.gitignore`, feita para os bundles do Mac, pegava a pasta `MoBaile.App/`,
+  porque o Git do macOS não diferencia maiúsculas de minúsculas.
+- **Leituras e gravações que ainda usavam API só do POSIX:**
+  - os arquivos do projeto (aba Execução) usavam `O_DIRECTORY` e `dir_fd`;
+  - o `console.log` da execução e o rastro de sincronia dos flows usavam
+    `O_NOFOLLOW` e `getuid`;
+  - a leitura do editor de Page Objects usava `O_NOFOLLOW`.
+
+  Agora passam por `mobaile.compat.open_no_follow` e `owned_by_me`.
+- **Porta ocupada no proxy, no Windows.** O `SO_REUSEADDR` deixava o proxy
+  "subir" numa porta já ocupada, e o tráfego ia para o outro processo. No
+  Windows ele não é mais ligado.
+
+### Mudado
+
+- **A suíte do motor roda no Windows.**
+  - Nos testes, o `HOME` isola a casa do usuário também no Windows.
+  - O que não se aplica ao Windows fica numa lista única no `conftest.py`, com
+    o motivo de cada item: bits de permissão POSIX, ferramentas falsas em shell
+    script e ferramentas só do macOS.
+
 ## [3.29.0] - 2026-11-30
 
 Primeira versão para Windows: um app nativo em WinUI 3 com o mesmo motor do

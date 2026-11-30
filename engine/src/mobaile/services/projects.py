@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mobaile import compat
 from mobaile.domain.errors import InvalidInputError
 from mobaile.security import parse_untrusted_xml, validate_input_dir, validate_input_file
 from mobaile.security.paths import write_file_atomic
@@ -166,6 +167,12 @@ def read_project_text(root: Path, relative: str | Path) -> str:
     # Desce componente por componente com `dir_fd` e `O_NOFOLLOW`: uma pasta
     # trocada por link entre a conferência e a abertura não é atravessada
     # (SEC-B1-06), porque não há conferência separada da abertura.
+    if compat.IS_WINDOWS:
+        # Sem `dir_fd` no Windows: cada componente é conferido pelo caminho
+        # (link e junção recusados) antes de descer. Fica uma janela entre
+        # conferir e abrir que o `dir_fd` fecha no POSIX; criar link no
+        # Windows pede privilégio de administrador ou o Modo de Desenvolvedor.
+        return _read_text_by_path(Path(root), partes, relative)
     try:
         pasta = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
@@ -184,6 +191,28 @@ def read_project_text(root: Path, relative: str | Path) -> str:
             raise _open_error(relative, exc) from exc
     finally:
         os.close(pasta)
+    with os.fdopen(fd, "rb") as arquivo:
+        info = os.fstat(arquivo.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ProjectFileError(f"{relative} não é um arquivo comum.")
+        if info.st_size > MAX_FILE_BYTES:
+            raise ProjectFileError(f"{relative} passa de 1 MB; o Mo baile não lê arquivos desse tamanho.")
+        dados = arquivo.read(MAX_FILE_BYTES + 1)
+    if len(dados) > MAX_FILE_BYTES:
+        raise ProjectFileError(f"{relative} passa de 1 MB; o Mo baile não lê arquivos desse tamanho.")
+    return dados.decode("utf-8", errors="replace")
+
+
+def _read_text_by_path(root: Path, partes: tuple[str, ...], relative: str | Path) -> str:
+    atual = root
+    for parte in partes:
+        atual = atual / parte
+        if compat.is_link_like(atual):
+            raise _open_error(relative, OSError(errno.ELOOP, "Link recusado", str(atual)))
+    try:
+        fd = compat.open_no_follow(atual, os.O_RDONLY)
+    except OSError as exc:
+        raise _open_error(relative, exc) from exc
     with os.fdopen(fd, "rb") as arquivo:
         info = os.fstat(arquivo.fileno())
         if not stat.S_ISREG(info.st_mode):

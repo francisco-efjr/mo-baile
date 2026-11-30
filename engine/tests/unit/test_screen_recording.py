@@ -10,6 +10,7 @@ from __future__ import annotations
 import pathlib
 import re
 import signal
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -99,7 +100,9 @@ class TestGravacao(unittest.TestCase):
             (self.destino / "gravado.mp4").write_bytes(b"conteudo")
             self.gravador._atual.local_path = self.destino / "gravado.mp4"
             resultado = self.gravador.stop()
-        self.assertEqual(processo.sinais, [signal.SIGINT])
+        # SIGINT no POSIX; no Windows, CTRL_BREAK (mobaile.compat.interrupt_process).
+        esperado = signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT
+        self.assertEqual(processo.sinais, [esperado])
         self.assertEqual(resultado["size_bytes"], 8)
         self.assertFalse(resultado["recording"])
 

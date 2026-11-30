@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 TOOL = pathlib.Path(__file__).resolve().parents[3] / "tools" / "version.py"
+
+def _apagar(raiz):
+    """rmtree que também apaga arquivo somente leitura (objetos do Git no Windows)."""
+    for pasta, _, arquivos in os.walk(raiz):
+        for nome in arquivos:
+            os.chmod(os.path.join(pasta, nome), stat.S_IWRITE | stat.S_IREAD)
+    shutil.rmtree(raiz)
+
 spec = importlib.util.spec_from_file_location("version_tool", TOOL)
 version_tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(version_tool)
@@ -26,7 +36,9 @@ class TestRepositorioReal(unittest.TestCase):
 class TestVersaoEmRepoTemporario(unittest.TestCase):
     def setUp(self):
         self.root = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.root)
+        # O Git grava os objetos somente leitura: no Windows o rmtree precisa
+        # tirar o atributo antes de apagar.
+        self.addCleanup(_apagar, self.root)
         patcher = patch.object(version_tool, "ROOT", self.root)
         patcher.start()
         self.addCleanup(patcher.stop)

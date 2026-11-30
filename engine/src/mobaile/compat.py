@@ -17,6 +17,7 @@ POSIX (`tests/unit/test_compat.py`). A prova de verdade é o job
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import os
 import shutil
@@ -76,6 +77,25 @@ def is_link_like(path: Path) -> bool:
         return True
     is_junction = getattr(path, "is_junction", None)  # Python 3.12+
     return bool(is_junction and is_junction())
+
+
+def open_no_follow(path, flags: int, mode: int = 0o600) -> int:
+    """`os.open` que recusa link simbólico (e junção) no último componente.
+
+    POSIX: `O_NOFOLLOW`, sem janela entre conferir e abrir. Windows: confere o
+    caminho antes (`ELOOP`) e abre em binário; criar link lá pede privilégio
+    de administrador ou o Modo de Desenvolvedor.
+    """
+    caminho = Path(path)
+    if IS_WINDOWS and is_link_like(caminho):
+        raise OSError(errno.ELOOP, "Link recusado", str(caminho))
+    return os.open(caminho, flags | O_NOFOLLOW | O_BINARY, mode)
+
+
+def owned_by_me(info: os.stat_result) -> bool:
+    """O arquivo é deste usuário? No Windows (sem UID) vale a ACL do perfil."""
+    uid = current_uid()
+    return uid is None or info.st_uid == uid
 
 
 def user_logs_dir() -> Path:
