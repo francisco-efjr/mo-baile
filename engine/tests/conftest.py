@@ -107,6 +107,13 @@ SO_FORA_DO_WINDOWS: dict[str, str] = {
     "tests/unit/test_flow_execucao.py": _FAKE_EM_SHELL + "; Flows ainda não estão no app do Windows (ADR 0009)",
     "tests/unit/test_maestro_flow_rpc.py": _FAKE_EM_SHELL + "; Flows ainda não estão no app do Windows (ADR 0009)",
     "tests/unit/test_revisao_b1.py::TestInicioDoVideo": _FAKE_EM_SHELL + " (scrcpy falso)",
+    "tests/unit/test_revisao_b1.py::TestDoctorSemConfianca::test_sdk_home_do_projeto_nao_roda_antes_da_confianca": _FAKE_EM_SHELL + " (Python falso do projeto)",
+    "tests/contract/test_workspace_rpc.py::TestRevisao::test_r10_pasta_sem_leitura_nao_derruba_a_arvore": _PERMISSAO_POSIX + " (chmod 000 não fecha pasta no Windows)",
+    "tests/unit/test_maestro_flow.py::SincroniaTest::test_rastro_gravado_so_local_com_mascara_e_limite": _PERMISSAO_POSIX,
+    "tests/unit/test_project_run.py::TestExecucao::test_console_ao_vivo_pasta_e_resumo": _PERMISSAO_POSIX,
+    "tests/unit/test_projects.py::TestInterpretadorDoPyCharm::test_nome_do_sdk_no_misc_xml_resolvido_pelo_jdk_table_mais_recente": _SO_MACOS + " (opções do PyCharm em ~/Library)",
+    "tests/unit/test_revisao_b1.py::TestAnaliseRobusta::test_expressao_enorme_nao_derruba_a_analise": "a pilha de C do Windows (1 MB) é menor: a análise não cai, mas não lê a config de um arquivo com expressão de 5.000 termos",
+    "tests/unit/test_revisao_b1.py::TestAnaliseRobusta::test_pasta_trocada_por_link_entre_conferir_e_abrir_nao_e_atravessada": "sem dir_fd no Windows fica a janela entre conferir e abrir (ADR 0009); criar link lá pede administrador ou Modo de Desenvolvedor",
 }
 
 

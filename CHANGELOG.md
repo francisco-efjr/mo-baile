@@ -5,6 +5,35 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.2] - 2026-11-30
+
+Segunda rodada do CI do Windows. A suíte do motor foi de 173 falhas para 15, e
+estas correções fecham as que eram defeito de verdade no Windows.
+
+### Corrigido
+
+- **A Execução não terminava no Windows** quando o projeto deixava um processo
+  filho de pé (um Appium, um `sleep`) segurando a saída. O processo do projeto
+  agora entra num Job Object, que a parada encerra com a árvore inteira, mesmo
+  depois que o principal saiu (`compat.track_process_group`).
+- **Interpretador do projeto no Windows:**
+  - "executável" agora segue a extensão (`PATHEXT`), e não o
+    `os.access(X_OK)`, que no Windows diz sim para qualquer arquivo;
+  - o venv é procurado também em `Scripts\python.exe`.
+- **App WinUI, primeiro build:**
+  - o dicionário de tema tinha itens antes e depois do `ThemeDictionaries`
+    (WMC0035);
+  - os estilos passaram para o `App.xaml`;
+  - as funções do `x:Bind` agora são qualificadas;
+  - entrou o `EnableMsixTooling`, para os `Assets` de um app sem pacote.
+
+### Mudado
+
+- Os testes que dependem de permissão POSIX, de ferramenta falsa em shell ou
+  do PyCharm do macOS são pulados no Windows, com o motivo à vista no
+  `conftest.py`. Também é pulada a janela entre conferir e abrir, que o ADR
+  0009 já registrava.
+
 ## [3.29.1] - 2026-11-30
 
 Correções da primeira rodada do CI do Windows. O núcleo C# e o motor real,

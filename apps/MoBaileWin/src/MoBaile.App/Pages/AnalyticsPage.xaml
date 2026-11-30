@@ -53,9 +53,8 @@
             <ListView ItemsSource="{x:Bind ViewModel.Rows}" SelectionMode="Single"
                       SelectedItem="{x:Bind ViewModel.Selected, Mode=TwoWay, Converter={StaticResource PassThrough}}">
                 <ListView.Header>
-                    <TextBlock Margin="12,0,0,8" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                        <Run Text="{x:Bind ViewModel.Count, Mode=OneWay}" /><Run Text=" eventos" />
-                    </TextBlock>
+                    <TextBlock Margin="12,0,0,8" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="{x:Bind ViewModel.CountLine, Mode=OneWay}" />
                 </ListView.Header>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="vm:AnalyticsRow">
@@ -76,7 +75,7 @@
             </ListView>
 
             <Border Grid.Column="1" Style="{StaticResource MbCard}">
-                <ListView ItemsSource="{x:Bind SelectedParameters(ViewModel.Selected), Mode=OneWay}" SelectionMode="None">
+                <ListView ItemsSource="{x:Bind local:AnalyticsPage.SelectedParameters(ViewModel.Selected), Mode=OneWay}" SelectionMode="None">
                     <ListView.Header>
                         <TextBlock Text="Parâmetros do evento escolhido" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,0,0,8" />
                     </ListView.Header>

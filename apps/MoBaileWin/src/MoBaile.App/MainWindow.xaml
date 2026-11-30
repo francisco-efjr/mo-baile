@@ -11,6 +11,14 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="Number0" Invoked="Accel_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number1" Invoked="Accel_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number2" Invoked="Accel_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number3" Invoked="Accel_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Number4" Invoked="Accel_Invoked" />
+            <KeyboardAccelerator Key="F1" Invoked="Accel_Invoked" />
+        </Grid.KeyboardAccelerators>
 
         <!-- Barra de título própria, sobre o Mica, como os apps do Windows 11. -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Padding="16,0,140,0" ColumnSpacing="10">
@@ -67,13 +75,5 @@
             </InfoBar.ActionButton>
         </InfoBar>
 
-        <Grid.KeyboardAccelerators>
-            <KeyboardAccelerator Modifiers="Control" Key="Number0" Invoked="Accel_Invoked" />
-            <KeyboardAccelerator Modifiers="Control" Key="Number1" Invoked="Accel_Invoked" />
-            <KeyboardAccelerator Modifiers="Control" Key="Number2" Invoked="Accel_Invoked" />
-            <KeyboardAccelerator Modifiers="Control" Key="Number3" Invoked="Accel_Invoked" />
-            <KeyboardAccelerator Modifiers="Control" Key="Number4" Invoked="Accel_Invoked" />
-            <KeyboardAccelerator Key="F1" Invoked="Accel_Invoked" />
-        </Grid.KeyboardAccelerators>
     </Grid>
 </Window>

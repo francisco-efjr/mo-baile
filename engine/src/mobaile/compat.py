@@ -24,6 +24,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 
@@ -90,6 +91,27 @@ def open_no_follow(path, flags: int, mode: int = 0o600) -> int:
     if IS_WINDOWS and is_link_like(caminho):
         raise OSError(errno.ELOOP, "Link recusado", str(caminho))
     return os.open(caminho, flags | O_NOFOLLOW | O_BINARY, mode)
+
+
+def is_executable(path) -> bool:
+    """Arquivo que o sistema executa.
+
+    POSIX: bit de execução. Windows: o `os.access(X_OK)` diz sim para qualquer
+    arquivo, então vale a extensão (`PATHEXT`: .exe, .bat, .cmd, .com…).
+    """
+    caminho = os.fspath(path)
+    if not os.path.isfile(caminho):
+        return False
+    if IS_WINDOWS:
+        extensoes = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";")
+        return os.path.splitext(caminho)[1].lower() in extensoes
+    return os.access(caminho, os.X_OK)
+
+
+def venv_python_candidates(venv: Path) -> list[Path]:
+    """Onde mora o Python de um venv: `Scripts\\python.exe` no Windows, `bin/python` fora dele."""
+    posix = [venv / "bin" / "python", venv / "bin" / "python3"]
+    return [venv / "Scripts" / "python.exe", *posix] if IS_WINDOWS else posix
 
 
 def owned_by_me(info: os.stat_result) -> bool:
@@ -179,6 +201,26 @@ def new_process_group_kwargs() -> dict:
     return {"start_new_session": True}
 
 
+def track_process_group(process: subprocess.Popen) -> None:
+    """Põe o processo num grupo que se encerra inteiro, netos inclusive.
+
+    POSIX: nada a fazer, `new_process_group_kwargs()` já deu a sessão própria.
+    Windows: um Job Object. Sem ele, um neto (o Appium que o projeto subiu)
+    sobrevivia ao processo principal, segurava o pipe da saída, e a Execução
+    nunca terminava. O neto criado antes da atribuição (milissegundos depois
+    do início) fica de fora; o `taskkill /T` cobre esse caso enquanto o
+    principal vive.
+    """
+    if not IS_WINDOWS:
+        return
+    job = _winjob.create()
+    if job and _winjob.assign(job, process):
+        process._mobaile_job = job  # type: ignore[attr-defined]
+        weakref.finalize(process, _winjob.close, job)
+    elif job:
+        _winjob.close(job)
+
+
 def interruptible_kwargs() -> dict:
     """Argumentos do `Popen` para `interrupt_process` funcionar no Windows.
 
@@ -212,6 +254,9 @@ def group_alive(process: subprocess.Popen) -> bool:
     """
     process.poll()
     if IS_WINDOWS:
+        job = getattr(process, "_mobaile_job", None)
+        if job:
+            return _winjob.active_processes(job) > 0
         return process.returncode is None
     try:
         os.killpg(process.pid, 0)
@@ -238,7 +283,13 @@ def signal_process_group(process: subprocess.Popen, step: str) -> None:
         if step == "interrupt":
             interrupt_process(process)
             return
-        _taskkill(process.pid, force=step == "kill")
+        if process.poll() is None:
+            _taskkill(process.pid, force=step == "kill")
+        job = getattr(process, "_mobaile_job", None)
+        if step == "kill" and job:
+            # A árvore inteira, mesmo com o principal já fora: só o job alcança
+            # o neto que ficou órfão.
+            _winjob.terminate(job)
         return
     sinal = {"interrupt": signal.SIGINT, "terminate": signal.SIGTERM, "kill": SIGKILL}[step]
     os.killpg(process.pid, sinal)
@@ -290,3 +341,75 @@ def configure_stdio_for_protocol() -> None:
         if reconfigure is not None:
             with contextlib.suppress(OSError, ValueError):
                 reconfigure(**kwargs)
+
+
+class _WinJob:
+    """Job Object do Windows por ctypes (só a biblioteca padrão)."""
+
+    _JOB_BASIC_ACCOUNTING = 1
+
+    def __init__(self) -> None:
+        self._k32 = None
+
+    def _kernel32(self):
+        if self._k32 is None:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+            k32.AssignProcessToJobObject.restype = wintypes.BOOL
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k32.TerminateJobObject.restype = wintypes.BOOL
+            k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            k32.QueryInformationJobObject.restype = wintypes.BOOL
+            k32.QueryInformationJobObject.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+            k32.CloseHandle.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+            class Accounting(ctypes.Structure):
+                _fields_ = [
+                    ("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD),
+                ]
+
+            self._accounting = Accounting
+            self._ctypes = ctypes
+            self._k32 = k32
+        return self._k32
+
+    def create(self) -> int | None:
+        try:
+            return self._kernel32().CreateJobObjectW(None, None) or None
+        except (OSError, AttributeError) as exc:
+            logger.warning("Job Object indisponível: %s", exc)
+            return None
+
+    def assign(self, job: int, process: subprocess.Popen) -> bool:
+        handle = getattr(process, "_handle", None)
+        if handle is None:
+            return False
+        ok = bool(self._kernel32().AssignProcessToJobObject(job, int(handle)))
+        if not ok:
+            logger.warning("Não consegui pôr o processo %s num Job Object.", process.pid)
+        return ok
+
+    def active_processes(self, job: int) -> int:
+        info = self._accounting()
+        ok = self._kernel32().QueryInformationJobObject(
+            job, self._JOB_BASIC_ACCOUNTING, self._ctypes.byref(info), self._ctypes.sizeof(info), None)
+        return int(info.ActiveProcesses) if ok else 0
+
+    def terminate(self, job: int) -> None:
+        self._kernel32().TerminateJobObject(job, 1)
+
+    def close(self, job: int) -> None:
+        with contextlib.suppress(OSError):
+            self._kernel32().CloseHandle(job)
+
+
+_winjob = _WinJob()

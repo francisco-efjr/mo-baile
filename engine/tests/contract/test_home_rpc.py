@@ -59,7 +59,7 @@ class TestHomeRpc(unittest.TestCase):
         self.assertNotIn("error", resposta, resposta)
         [recente] = self.call("home.summary")["result"]["recent"]
         self.assertEqual((recente["kind"], recente["title"]), ("page_object", "checkout.py"))
-        self.assertTrue(recente["path"].endswith("pages/checkout.py"))
+        self.assertTrue(recente["path"].replace("\\", "/").endswith("pages/checkout.py"))
         self.assertIn({"jsonrpc": "2.0", "method": "home.changed", "params": {"reason": "recent"}},
                       self.notificacoes())
 

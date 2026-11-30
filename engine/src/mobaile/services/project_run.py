@@ -373,6 +373,7 @@ class ProjectRun:
                 self.command, cwd=str(self.cwd), env=self._env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **compat.new_process_group_kwargs(),
             )
+            compat.track_process_group(self._process)
         except OSError as exc:
             if self.video is not None:
                 self.video.stop()

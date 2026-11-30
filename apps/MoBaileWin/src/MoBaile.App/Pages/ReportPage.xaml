@@ -37,7 +37,8 @@
                 <Button Grid.Row="1" Content="Abrir log…" Click="OpenLog_Click" MinWidth="140" />
                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
                     <TextBlock Text="{x:Bind ViewModel.LogPath, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxWidth="520" VerticalAlignment="Center" />
-                    <CheckBox Content="Usar os eventos da escuta de Analytics" IsChecked="{x:Bind ViewModel.UseSession, Mode=TwoWay}" />
+                    <CheckBox x:Name="UseSessionBox" Content="Usar os eventos da escuta de Analytics"
+                              Checked="UseSession_Changed" Unchecked="UseSession_Changed" />
                 </StackPanel>
                 <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
                     <Button Content="Auditar" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.AuditCommand}" />

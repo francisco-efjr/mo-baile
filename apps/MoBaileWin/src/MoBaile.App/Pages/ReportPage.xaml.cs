@@ -21,6 +21,7 @@ public sealed partial class ReportPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         ViewModel = ((AppViewModels)e.Parameter).Report;
+        UseSessionBox.IsChecked = ViewModel.UseSession;
         base.OnNavigatedTo(e);
     }
 
@@ -60,6 +61,8 @@ public sealed partial class ReportPage : Page
             ViewModel.UseLog(path);
         }
     }
+
+    private void UseSession_Changed(object sender, RoutedEventArgs e) => ViewModel.UseSession = UseSessionBox.IsChecked == true;
 
     private void OpenHtml_Click(object sender, RoutedEventArgs e) => Shell.Open(ViewModel.HtmlPath);
 

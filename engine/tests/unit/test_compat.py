@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -150,7 +151,8 @@ class TestProcessosNoWindows(unittest.TestCase):
         processo.terminate.assert_called_once()
 
     def test_parada_do_grupo_usa_taskkill(self):
-        processo = MagicMock(pid=4242)
+        processo = MagicMock(pid=4242, _mobaile_job=None)
+        processo.poll.return_value = None
         with patch.object(compat, "IS_WINDOWS", True), patch("subprocess.run") as run:
             compat.signal_process_group(processo, "terminate")
             compat.signal_process_group(processo, "kill")
@@ -158,7 +160,7 @@ class TestProcessosNoWindows(unittest.TestCase):
         self.assertEqual(chamadas, [["taskkill", "/PID", "4242", "/T"], ["taskkill", "/PID", "4242", "/T", "/F"]])
 
     def test_grupo_vivo_no_windows_e_o_processo(self):
-        processo = MagicMock(returncode=None)
+        processo = MagicMock(returncode=None, _mobaile_job=None)
         with patch.object(compat, "IS_WINDOWS", True):
             self.assertTrue(compat.group_alive(processo))
             processo.returncode = 0
@@ -180,6 +182,32 @@ class TestProcessosNoWindows(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 continue
         self.assertIsNotNone(filho.wait(timeout=5))
+
+
+class TestGrupoDeProcessosDeVerdade(unittest.TestCase):
+    def test_neto_orfao_tambem_e_encerrado(self):
+        """O principal sai e deixa um neto: o grupo continua vivo até o degrau final.
+
+        No Windows, é o Job Object que alcança o neto órfão; no POSIX, a sessão própria.
+        """
+        script = (
+            "import subprocess, sys; "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            "print('ok', flush=True)"
+        )
+        pai = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True,
+                               **compat.new_process_group_kwargs())
+        compat.track_process_group(pai)
+        self.addCleanup(lambda: compat.signal_process_group(pai, "kill") if compat.group_alive(pai) else None)
+        self.assertEqual(pai.stdout.readline().strip(), "ok")
+        pai.wait(timeout=10)
+        pai.stdout.close()
+        self.assertTrue(compat.group_alive(pai), "o neto deveria contar como vivo")
+        compat.signal_process_group(pai, "kill")
+        limite = time.monotonic() + 10
+        while compat.group_alive(pai) and time.monotonic() < limite:
+            time.sleep(0.05)
+        self.assertFalse(compat.group_alive(pai), "o neto órfão sobreviveu à parada do grupo")
 
 
 class TestStdioDoProtocolo(unittest.TestCase):

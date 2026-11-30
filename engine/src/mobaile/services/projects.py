@@ -523,7 +523,7 @@ class ProjectPlan:
             "interpreter": {
                 "path": self.interpreter, "source": self.interpreter_source,
                 "exists": bool(self.interpreter and os.path.isfile(self.interpreter)
-                               and os.access(self.interpreter, os.X_OK)),
+                               and compat.is_executable(self.interpreter)),
                 "candidates": [dict(c) for c in self.candidates],
             },
             "working_dir": str(self.working_dir),
@@ -956,8 +956,7 @@ def _pick_run_configuration(configs: list[dict[str, Any]], root: Path, entry: st
 def _venv_python(root: Path) -> str | None:
     for nome in (".venv", "venv"):
         if _exists_plain(root, f"{nome}/pyvenv.cfg") and (root / nome / "pyvenv.cfg").is_file():
-            for binario in ("python", "python3"):
-                caminho = root / nome / "bin" / binario
+            for caminho in compat.venv_python_candidates(root / nome):
                 if caminho.exists():
                     return str(caminho)
     return None
@@ -1049,7 +1048,7 @@ def find_candidate_pythons(paths: Iterable[str] = CANDIDATE_PYTHONS) -> list[dic
     vistos: set[str] = set()
     for bruto in paths:
         caminho = os.path.expanduser(bruto)
-        if not (os.path.isfile(caminho) and os.access(caminho, os.X_OK)):
+        if not compat.is_executable(caminho):
             continue
         real = os.path.realpath(caminho)
         if real in vistos:
@@ -1077,7 +1076,7 @@ def validate_interpreter_path(raw: object) -> str:
     if ".." in Path(caminho).parts:
         raise InvalidInputError(f"Caminho de interpretador com '..' não é aceito: {raw}")
     validate_input_file(caminho, label="interpretador", max_bytes=_INTERPRETER_MAX_BYTES)
-    if not os.access(caminho, os.X_OK):
+    if not compat.is_executable(caminho):
         raise InvalidInputError(f"O interpretador não é executável: {caminho}")
     return os.path.normpath(caminho)
 

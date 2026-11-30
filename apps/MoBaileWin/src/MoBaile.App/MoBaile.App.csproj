@@ -22,7 +22,10 @@
     <SelfContained>true</SelfContained>
     <!-- Partida mais rápida: código já compilado para a máquina. -->
     <PublishReadyToRun>true</PublishReadyToRun>
-    <EnableDefaultPriItems>true</EnableDefaultPriItems>
+    <!-- Gera o resources.pri: sem ele, ms-appx:///Assets não resolve num app sem pacote. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- O gerador do CsWinRT usa código unsafe para as interfaces genéricas (AOT e trimming). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

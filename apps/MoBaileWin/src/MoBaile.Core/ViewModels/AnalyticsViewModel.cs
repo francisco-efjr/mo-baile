@@ -90,6 +90,8 @@ public sealed class AnalyticsViewModel : PageViewModel
 
     public int Count => _all.Count;
 
+    public string CountLine => Count == 1 ? "1 evento" : $"{Count} eventos";
+
     public static AnalyticsRow ToRow(AnalyticsEvent analyticsEvent)
     {
         ArgumentNullException.ThrowIfNull(analyticsEvent);
@@ -119,6 +121,7 @@ public sealed class AnalyticsViewModel : PageViewModel
         }
 
         OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(CountLine));
     }
 
     private bool Matches(AnalyticsRow row)
@@ -156,5 +159,6 @@ public sealed class AnalyticsViewModel : PageViewModel
         Rows.Clear();
         Selected = null;
         OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(CountLine));
     });
 }
