@@ -18,10 +18,11 @@ import errno
 import os
 import secrets
 import stat
-import sys
 import tempfile
 import time
 from pathlib import Path
+
+from mobaile import compat
 
 _DIR_NAME = "mobaile-runtime"
 _LOG_DIR_ENV = "MOBAILE_LOG_DIR"
@@ -29,11 +30,15 @@ _LOG_DIR_ENV = "MOBAILE_LOG_DIR"
 
 def secure_runtime_dir() -> Path:
     """Diretório privado da sessão (0700), criado sob demanda."""
-    base = Path(tempfile.gettempdir()) / f"{_DIR_NAME}-{os.getuid()}"
+    uid = compat.current_uid()
+    # No Windows o temporário já é do usuário (`%LOCALAPPDATA%\\Temp`, com ACL
+    # só dele): não há UID para separar, nem modo 0700 para conferir.
+    base = Path(tempfile.gettempdir()) / (f"{_DIR_NAME}-{uid}" if uid is not None else _DIR_NAME)
+    if compat.is_link_like(base):
+        raise OSError(f"Pasta de execução recusada (link): {base}")
     base.mkdir(mode=0o700, exist_ok=True)
     # Se já existia com permissão frouxa, corrige.
-    current = stat.S_IMODE(base.stat().st_mode)
-    if current != 0o700:
+    if not compat.IS_WINDOWS and stat.S_IMODE(base.stat().st_mode) != 0o700:
         base.chmod(0o700)
     return base
 
@@ -43,21 +48,23 @@ def logs_dir() -> Path:
 
     `MOBAILE_LOG_DIR` manda quando definida (testes e quem quer o log noutro
     lugar). Sem ela: `~/Library/Logs/Mo baile` no macOS, onde o Console.app
-    procura, e `~/.mobaile/logs` fora dele.
+    procura, `%LOCALAPPDATA%\\Mo baile\\Logs` no Windows e `~/.mobaile/logs`
+    no Linux.
 
     Levanta `OSError` se o caminho for symlink, não for pasta ou for de outro
     usuário: seguir um symlink plantado mandaria o log, e o `chmod`, para o
     destino que outro processo escolheu. Quem chama decide o que fazer sem log.
     """
     override = os.environ.get(_LOG_DIR_ENV)
-    if override:
-        base = Path(override).expanduser()
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Logs" / "Mo baile"
-    else:
-        base = Path.home() / ".mobaile" / "logs"
-    if not base.is_symlink():
+    base = Path(override).expanduser() if override else compat.user_logs_dir()
+    if not compat.is_link_like(base):
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if compat.IS_WINDOWS:
+        # Sem O_NOFOLLOW nem dono por UID: confere link e junção pelo caminho.
+        # A pasta fica no perfil do usuário, que só ele (e o sistema) escreve.
+        if compat.is_link_like(base) or not base.is_dir():
+            raise OSError(f"Pasta de logs recusada (link ou não é pasta): {base}")
+        return base
     # Conferido pelo descritor, e não pelo caminho: O_NOFOLLOW recusa o
     # symlink (inclusive um trocado depois do mkdir) e O_DIRECTORY recusa
     # arquivo no lugar da pasta; fstat e fchmod agem no que foi aberto.
@@ -100,12 +107,14 @@ def write_executable_script(content: str, filename: str = "flow_runner.py") -> P
     """Grava o script com 0600 e devolve o caminho absoluto."""
     target = secure_runtime_dir() / filename
     # O_NOFOLLOW evita seguir um symlink plantado por outro processo.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    if compat.is_link_like(target):
+        raise OSError(errno.ELOOP, "Script recusado (link)", str(target))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | compat.O_NOFOLLOW
     fd = os.open(target, flags, 0o600)
     # fdopen assume a posse do descritor: o `with` fecha em erro e em sucesso.
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(content)
-    target.chmod(0o600)
+    compat.chmod(target, 0o600)
     return target
 
 
@@ -119,7 +128,13 @@ def write_file_atomic(target: Path, data: bytes) -> None:
     continua inteiro. Um link simbolico no lugar do arquivo e recusado, e um
     arquivo sem permissao de escrita tambem: o rename passaria por cima dele.
     Mantem o modo do arquivo existente. Levanta `OSError`.
+
+    O Windows nao tem `dir_fd` nem `O_NOFOLLOW`: la a mesma sequencia corre
+    pelo caminho (`_write_file_atomic_by_path`), conferindo link e juncao antes.
     """
+    if compat.IS_WINDOWS:
+        _write_file_atomic_by_path(target, data)
+        return
     pasta = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         modo = 0o644
@@ -148,3 +163,36 @@ def write_file_atomic(target: Path, data: bytes) -> None:
             raise
     finally:
         os.close(pasta)
+
+
+def _write_file_atomic_by_path(target: Path, data: bytes) -> None:
+    """`write_file_atomic` sem `dir_fd`: a pasta e o arquivo sao conferidos pelo caminho.
+
+    Fica uma janela entre a conferencia e o `os.replace`, que o `dir_fd` fecha
+    no POSIX. No Windows, criar link simbolico pede privilegio de
+    administrador ou o Modo de Desenvolvedor, o que estreita quem pode usa-la.
+    """
+    pasta = target.parent
+    if compat.is_link_like(pasta) or not pasta.is_dir():
+        raise OSError(errno.ELOOP, "Pasta recusada (link ou nao e pasta)", str(pasta))
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is not None:
+        if compat.is_link_like(target) or not stat.S_ISREG(info.st_mode):
+            raise OSError(errno.ELOOP, "Nao e um arquivo comum", str(target))
+        if not info.st_mode & stat.S_IWUSR:
+            raise PermissionError(errno.EACCES, "Arquivo protegido contra gravacao", str(target))
+    temporario = pasta / f".{target.name}.{secrets.token_hex(6)}.tmp"
+    fd = os.open(temporario, os.O_WRONLY | os.O_CREAT | os.O_EXCL | compat.O_BINARY, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as saida:
+            saida.write(data)
+            saida.flush()
+            os.fsync(saida.fileno())
+        os.replace(temporario, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temporario.unlink()
+        raise

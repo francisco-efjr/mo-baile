@@ -46,6 +46,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mobaile import compat
 from mobaile.adapters import ios_device_log
 from mobaile.domain.errors import AdapterError, InvalidInputError
 from mobaile.domain.models import NetworkEvent
@@ -514,10 +515,12 @@ class IOSDebugNetworkCapture:
                 caminho.replace(rotacionado)
             # O .log.1 copiado a mao ou de versao anterior pode ter nascido 0644.
             if rotacionado.is_file() and not rotacionado.is_symlink():
-                os.chmod(rotacionado, 0o600)
+                compat.chmod(rotacionado, 0o600)
             # O_NOFOLLOW: nao escreve num symlink plantado no lugar do arquivo.
-            fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            if compat.is_link_like(caminho):
+                raise OSError(f"Log recusado (link): {caminho}")
+            fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_APPEND | compat.O_NOFOLLOW, 0o600)
             # Arquivo de versao anterior pode ter nascido 0644.
-            os.fchmod(fd, 0o600)
+            compat.fchmod(fd, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as fh:
                 fh.write(block + "\n\n")

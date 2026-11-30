@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from mobaile import compat
 from mobaile.config import settings
 from mobaile.domain.errors import ToolNotFoundError
 from mobaile.security import logs_dir, redact_url, validate_device_id
@@ -152,19 +153,22 @@ class AppiumBridge:
         try:
             log_path = logs_dir() / "appium.log"
             # O_NOFOLLOW: nao escreve num symlink plantado no lugar do arquivo.
-            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            # No Windows, onde ele nao existe, o link e recusado pelo caminho.
+            if compat.is_link_like(log_path):
+                raise OSError(f"Log recusado (link): {log_path}")
+            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | compat.O_NOFOLLOW, 0o600)
         except OSError as exc:
             logger.warning("Log do Appium desligado: %s", exc)
-            return subprocess.DEVNULL, Path("/dev/null")
+            return subprocess.DEVNULL, Path(os.devnull)
         try:
             # Arquivo de versao anterior, ou criado sob outro umask, fica so com o dono.
-            os.fchmod(fd, 0o600)
+            compat.fchmod(fd, 0o600)
             return os.fdopen(fd, "a", encoding="utf-8"), log_path
         except OSError as exc:
             # Arquivo de outro dono: segue sem log, como antes, e sem vazar o descritor.
             os.close(fd)
             logger.warning("Log do Appium desligado: %s", exc)
-            return subprocess.DEVNULL, Path("/dev/null")
+            return subprocess.DEVNULL, Path(os.devnull)
 
     @staticmethod
     def _server_env(binary: str) -> dict[str, str]:
@@ -182,7 +186,8 @@ class AppiumBridge:
         # O driver UiAutomator2 acha o adb pelo ANDROID_HOME, que tambem so
         # existe no shell. O SDK padrao do Android Studio cobre o caso comum.
         if not env.get("ANDROID_HOME") and not env.get("ANDROID_SDK_ROOT"):
-            sdk = Path.home() / "Library" / "Android" / "sdk"
+            sdk = (compat.local_app_data() / "Android" / "Sdk" if compat.IS_WINDOWS
+                   else Path.home() / "Library" / "Android" / "sdk")
             if (sdk / "platform-tools").is_dir():
                 env["ANDROID_HOME"] = str(sdk)
         return env
@@ -216,7 +221,7 @@ class AppiumBridge:
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
-                start_new_session=True,
+                **compat.new_process_group_kwargs(),
                 env=self._server_env(binary),
             )
         except OSError as exc:

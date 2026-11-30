@@ -9,7 +9,7 @@ VENV_PY := $(VENV)/bin/python
 SWIFT_APP := apps/MoBaile
 
 .DEFAULT_GOAL := help
-.PHONY: help setup hooks version test test-engine test-ui test-qa test-swift qa coverage lint format security audit fixtures fixtures-check check run run-engine install-app build-native verify-native update-native clean
+.PHONY: help setup hooks version test test-engine test-ui test-qa test-swift test-dotnet qa coverage lint format security audit fixtures fixtures-check check run run-engine install-app build-native verify-native update-native clean
 
 help: ## Lista os alvos disponiveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ test-qa: ## Regressao do gate de QA (recusa falso verde e timeout)
 
 test-swift: ## Suite do front nativo (so no macOS, com Swift instalado)
 	cd $(SWIFT_APP) && swift test
+
+test-dotnet: ## Nucleo C# do app do Windows (qualquer sistema, com o .NET SDK)
+	cd apps/MoBaileWin && MOBAILE_PYTHON=$(abspath $(VENV_PY)) DOTNET_ROLL_FORWARD=Major dotnet test tests/MoBaile.Core.Tests --nologo
 
 qa: ## Fluxos de ponta a ponta com aparelho falso (sem device, iOS, Android, HTTPS)
 	$(VENV_PY) qa/run_all.py

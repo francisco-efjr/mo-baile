@@ -1,0 +1,126 @@
+name: Windows
+
+# Front Windows (ADR 0009): o motor no Windows de verdade, o núcleo C# e o app
+# WinUI 3 empacotado com o Python embutido. Roda também em push de branch de
+# trabalho (melhoria/**, fix/**): é a única prova num Windows real que a
+# máquina de desenvolvimento (um Mac) não dá.
+on:
+  push:
+    branches: [main, "melhoria/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  PYTHONUTF8: "1"
+
+# Ações fixadas por SHA (tag no comentário), como no ci.yml.
+jobs:
+  motor:
+    name: Motor no Windows (Python ${{ matrix.python }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Instalar o motor
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "engine[dev]"
+      - name: Testes do motor
+        working-directory: engine
+        run: python -m pytest -p no:cacheprovider
+      - name: Regressão do portão de QA
+        run: python -m pytest qa/tests -q -p no:cacheprovider
+      - name: Fluxos de ponta a ponta com dispositivos falsos
+        run: python qa/run_all.py
+
+  nucleo:
+    name: Núcleo C# (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      # O teste do motor real sobe o engine/src com este Python.
+      - name: Dependências do motor
+        run: python -m pip install -r tools/windows/requirements-embed.txt
+      - name: Testes do MoBaile.Core
+        run: dotnet test apps/MoBaileWin/tests/MoBaile.Core.Tests -c Release --nologo --logger "console;verbosity=normal"
+
+  app:
+    name: App WinUI 3 (${{ matrix.arch }})
+    runs-on: windows-latest
+    needs: nucleo
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Dependências do motor
+        run: python -m pip install -r tools/windows/requirements-embed.txt
+      # Empacota e confere (verify_windows_app.py). O arm64 é compilado aqui,
+      # mas o handshake do Python arm64 não roda num runner x64: o script só
+      # confere o motor e a versão.
+      - name: Empacotar e conferir
+        shell: pwsh
+        run: ./tools/package_windows_app.ps1 -Arch ${{ matrix.arch }} -SkipTests
+      - name: Abrir o app e conferir que a janela sobe
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Where-Object Name -like 'MoBaile-*-windows-x64' | Select-Object -First 1
+          $p = Start-Process -FilePath (Join-Path $dir.FullName 'MoBaile.exe') -PassThru
+          Start-Sleep -Seconds 20
+          $p.Refresh()
+          if ($p.HasExited) { throw "O app fechou sozinho (código $($p.ExitCode)). Veja %LOCALAPPDATA%\Mo baile\Logs." }
+          if ($p.MainWindowHandle -eq 0) { Write-Warning 'Sem janela visível no runner (sessão sem desktop interativo).' }
+          $engine = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($p.Id)" | Where-Object Name -eq 'python.exe'
+          if (-not $engine) { throw 'O app subiu, mas o motor (python.exe) não está rodando como filho dele.' }
+          Write-Host "App de pé (pid $($p.Id)) com o motor embutido (pid $($engine.ProcessId))."
+          Stop-Process -Id $p.Id -Force
+          Get-ChildItem "$env:LOCALAPPDATA\Mo baile\Logs" -ErrorAction SilentlyContinue | Format-Table Name, Length
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: MoBaile-windows-${{ matrix.arch }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14

@@ -53,6 +53,16 @@ Cuidados:
 Mudanças só de documentação, ou de testes e ferramentas que não entram no bundle,
 não exigem reempacotar. Mesmo assim, rode `make verify-native` se houver dúvida.
 
+## App do Windows (ADR 0009)
+
+O `apps/MoBaileWin` é o front WinUI 3. Daqui (Mac) dá para compilar e testar o
+`MoBaile.Core` (`make test-dotnet`, com o .NET SDK). O app WinUI e o pacote só
+saem num Windows: a prova é o workflow **Windows** do CI, que roda o motor no
+Windows, empacota e confere com `tools/windows/verify_windows_app.py`. Tarefa
+que mexe em `apps/MoBaileWin` ou em `mobaile/compat.py` só termina com esse
+workflow verde na branch, e o relatório diz o link da execução. No motor, nada
+de API de um sistema só: use `mobaile.compat`.
+
 ## Demais regras do projeto
 
 - **Versionamento:** todo push leva versão nova em SemVer (`VERSION`,

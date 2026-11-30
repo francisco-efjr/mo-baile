@@ -1,14 +1,13 @@
 import atexit
 import logging
 import os
-import shutil
-import signal
 import subprocess
 import threading
 import time
 from collections import deque
 from pathlib import Path
 
+from mobaile import compat
 from mobaile.domain.errors import EngineError
 from mobaile.security import validate_device_id
 
@@ -34,15 +33,7 @@ class ScrcpyManager:
         atexit.register(self.stop_mirror)
 
     def _locate_scrcpy(self) -> str | None:
-        candidates = [
-            shutil.which("scrcpy"),
-            "/opt/homebrew/bin/scrcpy",
-            "/usr/local/bin/scrcpy",
-        ]
-        for path in candidates:
-            if path and os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
-        return None
+        return compat.find_tool("scrcpy")
 
     def is_available(self) -> bool:
         return self.scrcpy_path is not None and os.path.isfile(self.scrcpy_path)
@@ -211,6 +202,7 @@ class ScrcpyRecording:
         try:
             self._process = subprocess.Popen(
                 self.command(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                **compat.interruptible_kwargs(),
             )
         except OSError as exc:
             raise EngineError(f"Não consegui iniciar o scrcpy: {exc}") from exc
@@ -246,7 +238,7 @@ class ScrcpyRecording:
             return None
         if processo.poll() is None:
             try:
-                processo.send_signal(signal.SIGINT)
+                compat.interrupt_process(processo)
                 processo.wait(timeout=RECORD_CLOSE_S)
             except subprocess.TimeoutExpired:
                 logger.warning("scrcpy não fechou o vídeo em %.0f s; encerrando à força.", RECORD_CLOSE_S)

@@ -87,3 +87,9 @@ docs/SESSAO_*.md
 
 # Material de privacidade do dono (relatorio detalhado, termos reais): nunca no git
 .privado/
+
+# .NET (apps/MoBaileWin)
+apps/MoBaileWin/**/bin/
+apps/MoBaileWin/**/obj/
+apps/MoBaileWin/**/TestResults/
+*.user

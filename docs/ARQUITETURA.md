@@ -28,6 +28,7 @@ manter, e sim onde a regra deve morar. A resposta é: no motor, uma vez só.
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  apps/MoBaile        front nativo SwiftUI (macOS 14+)        │
+│  apps/MoBaileWin     front nativo WinUI 3 (Windows 10/11)    │
 │  apps/tk-legacy      interface Tkinter (transição)           │
 └───────────────────────────┬──────────────────────────────────┘
                             │  JSON-RPC 2.0 sobre stdin/stdout
@@ -89,13 +90,16 @@ em tempo de execução.
 | `engine/src/mobaile/services/report` | Aba Relatório: auditoria de tagueamento contra a spec do Figma, com o `tag_audit` como núcleo ([ADR 0003](adr/0003-relatorio-tagueamento.md)). |
 | `apps/MoBaile/Sources/MoBaile/Engine` | Cliente do motor, DTOs e o coordenador de sessão. |
 | `apps/MoBaile/Sources/MoBaile/Views` | Telas. Falam com a sessão, nunca com o transporte. `Views/Report` é a aba Relatório. |
+| `apps/MoBaileWin/src/MoBaile.Core` | Front Windows sem WinUI: cliente JSON-RPC, localizador do motor, DTOs, projeção e view models. Testa em qualquer sistema ([ADR 0009](adr/0009-app-windows-winui.md)). |
+| `apps/MoBaileWin/src/MoBaile.App` | Telas WinUI 3. Falam com os view models, nunca com o transporte. |
+| `engine/src/mobaile/compat.py` | O que muda entre macOS, Linux e Windows. Módulo do motor não chama API de um sistema só. |
 | `apps/tk-legacy` | Interface Tkinter atual, em transição. |
 
 ## A regra de disciplina
 
 Lógica nova vai para o motor.
 
-Se a mesma regra aparecer em Python e em Swift, uma das duas está errada e
+Se a mesma regra aparecer em Python e em Swift (ou em C#), uma das duas está errada e
 ninguém vai descobrir qual até um cliente reclamar.
 
 A exceção é comportamento genuinamente de interface: animação, atalho, layout,
