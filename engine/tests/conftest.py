@@ -107,6 +107,8 @@ SO_FORA_DO_WINDOWS: dict[str, str] = {
     "tests/unit/test_flow_execucao.py": _FAKE_EM_SHELL + "; Flows ainda não estão no app do Windows (ADR 0009)",
     "tests/unit/test_maestro_flow_rpc.py": _FAKE_EM_SHELL + "; Flows ainda não estão no app do Windows (ADR 0009)",
     "tests/unit/test_revisao_b1.py::TestInicioDoVideo": _FAKE_EM_SHELL + " (scrcpy falso)",
+    "tests/contract/test_despacho_concorrente.py::TestProcessoDeVerdade::test_sigterm_logo_apos_o_shutdown_nao_interrompe_o_desmonte":
+        "no Windows o send_signal(SIGTERM) é TerminateProcess (morte imediata); o front do Windows encerra pelo engine.shutdown e pelo fim do stdin",
     "tests/unit/test_revisao_b1.py::TestDoctorSemConfianca::test_sdk_home_do_projeto_nao_roda_antes_da_confianca": _FAKE_EM_SHELL + " (Python falso do projeto)",
     "tests/contract/test_workspace_rpc.py::TestRevisao::test_r10_pasta_sem_leitura_nao_derruba_a_arvore": _PERMISSAO_POSIX + " (chmod 000 não fecha pasta no Windows)",
     "tests/unit/test_maestro_flow.py::SincroniaTest::test_rastro_gravado_so_local_com_mascara_e_limite": _PERMISSAO_POSIX,

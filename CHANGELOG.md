@@ -5,6 +5,19 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.3] - 2026-11-30
+
+Fecha o CI do Windows. Na 3.29.2, o app WinUI 3 já tinha compilado em x64 e
+arm64, o pacote já tinha passado no `verify_windows_app.py` (com o handshake do
+Python embutido) e o `MoBaile.exe` já tinha aberto com o motor de pé.
+
+### Mudado
+
+- O teste do SIGTERM no meio do desmonte é pulado no Windows. Lá, o
+  `send_signal(SIGTERM)` vira `TerminateProcess`, que encerra o processo na
+  hora. O front do Windows encerra o motor pelo `engine.shutdown` e pelo fim do
+  stdin, e nunca por sinal.
+
 ## [3.29.2] - 2026-11-30
 
 Segunda rodada do CI do Windows. A suíte do motor foi de 173 falhas para 15, e
