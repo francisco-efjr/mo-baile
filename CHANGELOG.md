@@ -5,6 +5,22 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.4] - 2026-11-30
+
+### Corrigido
+
+- **`qa/run_all.py` no Windows.** O encerramento de um fluxo travado usava
+  `os.killpg`. No Windows ele passa a usar `taskkill /T /F`, com o fluxo num
+  grupo de console próprio.
+
+### Adicionado
+
+- **Handoff para seguir no Windows**
+  ([docs/status/HANDOFF_WINDOWS_2026-11-30.md](docs/status/HANDOFF_WINDOWS_2026-11-30.md)):
+  o que o CI prova, a conferência visual que falta e as pendências.
+  - Os fluxos de ponta a ponta com aparelhos falsos ainda não rodam no
+    Windows, porque os falsos são scripts sem extensão.
+
 ## [3.29.3] - 2026-11-30
 
 Fecha o CI do Windows. Na 3.29.2, o app WinUI 3 já tinha compilado em x64 e

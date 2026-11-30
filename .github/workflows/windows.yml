@@ -48,8 +48,9 @@ jobs:
         run: python -m pytest -p no:cacheprovider
       - name: Regressão do portão de QA
         run: python -m pytest qa/tests -q -p no:cacheprovider
-      - name: Fluxos de ponta a ponta com dispositivos falsos
-        run: python qa/run_all.py
+      # Os fluxos de ponta a ponta (qa/run_all.py) ainda não rodam aqui: os
+      # aparelhos falsos de qa/fakebin são scripts sem extensão, que o Windows
+      # não executa como comando. Pendente: shims .cmd (handoff de 30/11).
 
   nucleo:
     name: Núcleo C# (${{ matrix.os }})

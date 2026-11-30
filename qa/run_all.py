@@ -35,24 +35,38 @@ def _diagnostico(titulo, stdout, stderr):
             print(f"  {canal}:\n{conteudo[-3000:]}")
 
 
+# Grupo próprio para o fluxo e o motor que ele sobe: no timeout, sai tudo junto.
+_GRUPO_PROPRIO = (
+    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+)
+
+
+def _encerrar_grupo(proc: subprocess.Popen) -> None:
+    """SIGKILL no grupo (POSIX) ou `taskkill /T /F` na árvore (Windows)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False)
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def main() -> int:
     resumo, falhou = [], False
     for titulo, script in FLUXOS:
         try:
             with subprocess.Popen(
                 [sys.executable, script], cwd=AQUI, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True,
-                start_new_session=True,
+                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                **_GRUPO_PROPRIO,
             ) as proc:
                 try:
                     stdout, stderr = proc.communicate(timeout=TIMEOUT_FLUXO)
                 except subprocess.TimeoutExpired:
                     # O motor é subprocesso do fluxo: encerre o grupo inteiro
                     # para não deixar processos nem portas ocupadas após timeout.
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    _encerrar_grupo(proc)
                     stdout, stderr = proc.communicate()
                     falhou = True
                     _diagnostico(titulo, stdout, stderr)
