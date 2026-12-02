@@ -25,6 +25,10 @@ public sealed class EngineLocator
 {
     public const string ClientName = "MoBaile-Windows";
 
+    /// <summary>%LOCALAPPDATA%\Mo baile: pasta de trabalho do motor embutido.</summary>
+    public static string DataDirectory { get; } = Path.Combine(
+        System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Mo baile");
+
     private readonly Func<string, bool> _fileExists;
     private readonly Func<string, string?> _env;
     private readonly Func<string, string?> _which;
@@ -55,7 +59,11 @@ public sealed class EngineLocator
         if (_fileExists(bundledPython) && _fileExists(Path.Combine(bundledSrc, "mobaile", "__init__.py")))
         {
             // -s: sem site-packages do usuário. O ._pth já isola o sys.path.
-            return new EngineLaunch(bundledPython, ["-X", "utf8", "-s", "-m", "mobaile.rpc"], environment, appDirectory, Bundled: true);
+            // A pasta de trabalho é a de dados, não a do app: o servidor adb
+            // que o motor sobe continua no ar depois que o app fecha e herda
+            // essa pasta. Com a pasta do app, ela ficava presa e não dava para
+            // atualizar nem apagar o Mo baile enquanto o adb rodasse.
+            return new EngineLaunch(bundledPython, ["-X", "utf8", "-s", "-m", "mobaile.rpc"], environment, DataDirectory, Bundled: true);
         }
 
         var src = _env("MOBAILE_ENGINE_SRC");

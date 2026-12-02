@@ -5,6 +5,34 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.29.5] - 2026-12-02
+
+### Corrigido
+
+- **Lista de aparelhos vazia na partida a frio do adb.** Achado na primeira
+  conferência do app do Windows: com o servidor adb parado, a tela Início e a
+  lista de aparelhos chamavam `adb devices` juntas. Uma subia o daemon, as
+  outras saíam com "cannot connect to daemon" e a lista voltava vazia. Agora,
+  quando o adb falha por daemon fora do ar, o motor sobe o servidor sob uma
+  trava e repete o comando uma vez. Reproduzido com três chamadas paralelas
+  antes e depois da correção.
+- **Pasta do app presa pelo servidor adb (Windows).** O motor embutido subia
+  com a pasta do app como pasta de trabalho. O servidor adb que ele sobe
+  continua no ar depois que o app fecha e herdava essa pasta, então não dava
+  para atualizar, extrair por cima nem apagar o Mo baile enquanto o adb
+  rodasse. Agora a pasta de trabalho é `%LOCALAPPDATA%\Mo baile`.
+- **Botão cortado nos cartões de aparelho do Início (Windows).** A altura
+  mínima de 110 do cartão não cabia título, linha, botão e margem: o botão
+  "Usar este aparelho" saía cortado embaixo.
+- **Barra do motor (Windows)** dizia "Motor 3.29.5 pronto. · nenhum aparelho";
+  o ponto antes do separador saiu.
+- **`tools/generate_fixtures.py` no Windows.** O `workspace.*` trocava só o
+  `HOME`, e no Windows o `Path.home()` lê o `USERPROFILE`, então as chamadas
+  iam para a pasta Documentos de verdade. Agora os dois são trocados.
+  - O gerador ainda lê o ambiente real (Xcode, Appium). Rodado no Windows, ele
+    reescreve a parte de iOS da fixture. Até isso ser isolado, no Windows suba
+    só as linhas de versão da fixture e gere a fixture completa no Mac.
+
 ## [3.29.4] - 2026-11-30
 
 ### Corrigido

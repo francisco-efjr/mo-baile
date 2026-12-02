@@ -126,6 +126,70 @@ class TestFerramentaIndisponivel(unittest.TestCase):
             self.assertEqual(bridge.list_devices_typed(), [])
 
 
+class TestPartidaAFrioDoServidor(unittest.TestCase):
+    """Duas chamadas ao adb com o daemon parado disputam a porta 5037.
+
+    Encontrado na conferência do app do Windows (3.29.4): a tela Início e a
+    lista de aparelhos chamavam `adb devices` juntas, a perdedora saía com 1 e
+    "cannot connect to daemon", e a lista de aparelhos voltava vazia.
+    """
+
+    def _fake_run(self, respostas):
+        chamadas = []
+
+        def run(cmd, **_kwargs):
+            chamadas.append(cmd[1:])
+            ret, out, err = respostas.pop(0)
+            return MagicMock(returncode=ret, stdout=out, stderr=err)
+
+        return run, chamadas
+
+    def test_daemon_fora_do_ar_sobe_o_servidor_e_repete(self):
+        from mobaile.adapters.adb import ADBBridge
+
+        run, chamadas = self._fake_run([
+            (1, b"", b"adb.exe: failed to check server version: cannot connect to daemon"),
+            (0, b"", b"* daemon started successfully"),
+            (0, b"List of devices attached\nemulator-5554\tdevice\n", b""),
+        ])
+        bridge = ADBBridge(adb_path="/caminho/adb")
+        with patch("subprocess.run", side_effect=run):
+            self.assertEqual(bridge.list_devices(), [("emulator-5554", "device")])
+        self.assertEqual(chamadas, [["devices"], ["start-server"], ["devices"]])
+
+    def test_outra_falha_nao_repete(self):
+        from mobaile.adapters.adb import ADBBridge
+
+        run, chamadas = self._fake_run([(1, b"", b"error: device 'X' not found")])
+        bridge = ADBBridge(adb_path="/caminho/adb")
+        with patch("subprocess.run", side_effect=run):
+            ret, _, _ = bridge._run_cmd(["-s", "X", "shell", "true"])
+        self.assertEqual(ret, 1)
+        self.assertEqual(len(chamadas), 1)
+
+    def test_aviso_de_partida_com_sucesso_nao_repete(self):
+        # Com o daemon parado, o adb escreve "daemon not running; starting now"
+        # no stderr e sai com 0: isso é sucesso.
+        from mobaile.adapters.adb import ADBBridge
+
+        run, chamadas = self._fake_run([
+            (0, b"List of devices attached\n", b"* daemon not running; starting now at tcp:5037"),
+        ])
+        bridge = ADBBridge(adb_path="/caminho/adb")
+        with patch("subprocess.run", side_effect=run):
+            self.assertEqual(bridge.list_devices(), [])
+        self.assertEqual(len(chamadas), 1)
+
+    def test_comando_do_proprio_servidor_nao_repete(self):
+        from mobaile.adapters.adb import ADBBridge
+
+        run, chamadas = self._fake_run([(1, b"", b"cannot connect to daemon")])
+        bridge = ADBBridge(adb_path="/caminho/adb")
+        with patch("subprocess.run", side_effect=run):
+            bridge._run_cmd(["kill-server"])
+        self.assertEqual(len(chamadas), 1)
+
+
 class TestCicloDeVida(unittest.TestCase):
     def test_stop_descarta_listagem_que_termina_depois_da_parada(self):
         started, release = threading.Event(), threading.Event()

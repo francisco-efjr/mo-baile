@@ -82,6 +82,10 @@ public sealed class EngineLocatorTests
         Assert.IsFalse(launch.Environment.ContainsKey("PYTHONPATH"), "o ._pth do pacote é que monta o sys.path");
         CollectionAssert.Contains(launch.Arguments.ToList(), "mobaile.rpc");
         Assert.AreEqual("1", launch.Environment["PYTHONUTF8"]);
+        // O servidor adb que o motor sobe herda a pasta de trabalho e fica no
+        // ar depois do app: com a pasta do app, ela ficava presa.
+        Assert.AreEqual(EngineLocator.DataDirectory, launch.WorkingDirectory);
+        Assert.IsFalse(launch.WorkingDirectory.StartsWith(App, StringComparison.OrdinalIgnoreCase));
     }
 
     [TestMethod]

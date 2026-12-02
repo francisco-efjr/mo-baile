@@ -40,7 +40,9 @@
                        Visibility="{x:Bind local:HomePage.NoTargets(ViewModel.HasTargets), Mode=OneWay}" />
             <ItemsRepeater ItemsSource="{x:Bind ViewModel.Targets}">
                 <ItemsRepeater.Layout>
-                    <UniformGridLayout MinItemWidth="300" MinItemHeight="110" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" />
+                    <!-- Altura mínima com folga: com 110 o botão saía cortado no
+                         Windows (título + linha + botão + padding 16 passam de 110). -->
+                    <UniformGridLayout MinItemWidth="300" MinItemHeight="132" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" />
                 </ItemsRepeater.Layout>
                 <ItemsRepeater.ItemTemplate>
                     <DataTemplate x:DataType="dto:HomeTarget">
@@ -49,7 +51,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}">

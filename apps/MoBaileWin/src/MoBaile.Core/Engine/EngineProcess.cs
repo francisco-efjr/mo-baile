@@ -83,6 +83,7 @@ public sealed class EngineProcess : IAsyncDisposable
     public static EngineProcess Start(EngineLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
+        Directory.CreateDirectory(launch.WorkingDirectory);
         var info = new ProcessStartInfo(launch.Python)
         {
             UseShellExecute = false,

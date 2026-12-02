@@ -229,7 +229,9 @@ def arvore_projeto(call) -> dict:
         (raiz / "flows" / "login.yaml").write_bytes(b"appId: br.app\n")
         # mtime fixo na leitura; o da gravacao e o relogio, trocado abaixo.
         os.utime(raiz / "pages" / "feature.py", ns=(1757030000_000000000, 1757030000_000000000))
-        with patch.dict(os.environ, {"HOME": str(home)}):
+        # No Windows o Path.home() le o USERPROFILE, nao o HOME: sem trocar os
+        # dois, o workspace.* rodava na pasta Documentos de verdade.
+        with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             saida = {
                 "workspace.tree": call("workspace.tree"),
                 "workspace.read": call("workspace.read", {"path": "pages/feature.py"}),

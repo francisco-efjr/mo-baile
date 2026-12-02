@@ -98,7 +98,7 @@ public sealed partial class MainWindow : Window
         };
         var aparelho = _session.DeviceId is { } id ? $" · aparelho {id}" : " · nenhum aparelho escolhido";
         EngineBar.Message = _session.Status == EngineStatus.Ready
-            ? $"{_session.StatusMessage}{aparelho} · app {typeof(App).Assembly.GetName().Version?.ToString(3)}"
+            ? $"{_session.StatusMessage?.TrimEnd('.')}{aparelho} · app {typeof(App).Assembly.GetName().Version?.ToString(3)}"
             : _session.StatusMessage;
         RetryButton.Visibility = _session.Status == EngineStatus.Failed ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -49,6 +49,27 @@ _PACKAGE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$")
 # dispositivo com problema encha a memória do host.
 MAX_SCREENSHOT_BYTES = 64 * 1024 * 1024
 
+# Partida a frio do servidor adb. Duas chamadas ao mesmo tempo com o daemon
+# parado (a tela Início e a lista de aparelhos sobem juntas) disputam a porta
+# 5037: uma sobe o daemon, as outras saem com 1 e "cannot connect to daemon".
+# Encontrado na conferência do app do Windows: a lista voltava vazia. Quem cai
+# nisso sobe o servidor sob esta trava e repete o comando uma vez.
+_SERVER_LOCK = threading.Lock()
+_DAEMON_FORA_DO_AR = (
+    b"cannot connect to daemon",
+    b"failed to start daemon",
+    b"could not read ok from adb server",
+    b"daemon not running",
+)
+_COMANDOS_DO_SERVIDOR = frozenset({"start-server", "kill-server"})
+
+
+def _daemon_fora_do_ar(returncode: int, stderr: bytes) -> bool:
+    if returncode == 0:
+        return False
+    texto = stderr.lower()
+    return any(marca in texto for marca in _DAEMON_FORA_DO_AR)
+
 
 class ADBBridge:
     def __init__(self, adb_path: str | None = None):
@@ -95,7 +116,20 @@ class ADBBridge:
     # ---------------------------------------------------------------- execução
 
     def _run_cmd(self, args: list[str], timeout: int = 15) -> tuple[int, bytes, bytes]:
-        """Executa `adb <args>`. Nunca usa shell do host: argumentos vão em lista."""
+        """Executa `adb <args>`. Nunca usa shell do host: argumentos vão em lista.
+
+        Se o adb falhar porque o daemon não estava no ar (corrida de partida a
+        frio), sobe o servidor sob `_SERVER_LOCK` e repete uma vez.
+        """
+        ret, stdout, stderr = self._run_once(args, timeout)
+        if args and args[0] not in _COMANDOS_DO_SERVIDOR and _daemon_fora_do_ar(ret, stderr):
+            with _SERVER_LOCK:
+                self._run_once(["start-server"], 15)
+            logger.info("Servidor adb fora do ar em %r; subi e repeti o comando.", args[:1])
+            ret, stdout, stderr = self._run_once(args, timeout)
+        return ret, stdout, stderr
+
+    def _run_once(self, args: list[str], timeout: int) -> tuple[int, bytes, bytes]:
         cmd = [self.adb_path, *args]
         try:
             proc = subprocess.run(
