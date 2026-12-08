@@ -16,7 +16,7 @@ Precisa de um iPhone, um cabo e o zip `MoBaile-3.30.0-windows-x64.zip`.
    - Ligue o **Modo de desenvolvedor** em Ajustes › Privacidade e Segurança
      (o iPhone reinicia).
    - Assine `tools\ios\WebDriverAgentRunner-Runner.zip` com o seu Apple ID
-     grátis (Sideloadly) e instale.
+     grátis (Impactor, de código aberto, ou Sideloadly) e instale.
    - No Mo baile, inicie o WDA. O espelho deve abrir, e o toque e a árvore
      devem responder.
    - Confira em `wda.status` os dias que faltam para a assinatura vencer.

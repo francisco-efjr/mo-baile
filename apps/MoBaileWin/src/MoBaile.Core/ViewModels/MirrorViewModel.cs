@@ -97,8 +97,8 @@ public sealed class MirrorViewModel : PageViewModel
     /// <summary>Texto do aviso da assinatura, como a tela mostra.</summary>
     public static string? SignatureText(int? daysLeft, bool warning) => daysLeft switch
     {
-        { } n => $"A assinatura do WebDriverAgent vence em {n} {(n == 1 ? "dia" : "dias")}. Assine de novo no Sideloadly.",
-        null when warning => "A assinatura do WebDriverAgent vence em breve. Assine de novo no Sideloadly.",
+        { } n => $"A assinatura do WebDriverAgent vence em {n} {(n == 1 ? "dia" : "dias")}. Assine de novo no Impactor ou no Sideloadly.",
+        null when warning => "A assinatura do WebDriverAgent vence em breve. Assine de novo no Impactor ou no Sideloadly.",
         _ => null,
     };
 

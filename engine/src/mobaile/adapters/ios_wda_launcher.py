@@ -73,7 +73,7 @@ MSG_NO_TOOL = (
     "Para usar o iPhone sem Mac, o motor precisa do pymobiledevice3 (ou do go-ios). " + INSTALL_HINT
 )
 MSG_NO_WDA = (
-    "Instale o WebDriverAgent assinado com seu Apple ID (Sideloadly) no iPhone e tente de novo. "
+    "Instale o WebDriverAgent assinado com seu Apple ID (Impactor ou Sideloadly) no iPhone e tente de novo. "
     "O motor procura um app cujo identificador termina em .xctrunner."
 )
 MSG_EXPIRED = "A assinatura do WebDriverAgent venceu (Apple ID grátis vale 7 dias). Assine de novo."

@@ -5,6 +5,20 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.30.2] - 2026-12-08
+
+### Alterado
+
+- **Assinatura do WDA também pelo Impactor.** No primeiro teste com iPhone
+  real, o instalador do Sideloadly baixado pelo winget não bateu com o hash do
+  manifesto e veio sem assinatura digital. Os textos do app e a documentação
+  passam a indicar também o Impactor (MIT, código aberto, versão portátil com
+  SHA-256 publicado no GitHub).
+- Conferido no iPhone XR com iOS 18.7.12 pelo Windows, sem administrador: o
+  túnel userspace do pymobiledevice3 chega aos serviços de desenvolvedor
+  (`developer dvt proclist` em 6 s), a imagem de desenvolvedor monta e o
+  `developer dvt xcuitest` responde. Só falta o WDA assinado no aparelho.
+
 ## [3.30.1] - 2026-12-08
 
 ### Corrigido

@@ -78,7 +78,7 @@ cabo, sem Mac e sem custo:
    - ligue o **Modo de desenvolvedor** em *Ajustes › Privacidade e Segurança*
      (o iPhone reinicia);
    - assine o `tools\ios\WebDriverAgentRunner-Runner.zip` com o seu **Apple
-     ID grátis** (por exemplo, no Sideloadly) e instale no iPhone;
+     ID grátis** (no Impactor, de código aberto, ou no Sideloadly) e instale no iPhone;
    - em *Ajustes › Geral › VPN e Gerenciamento de Dispositivo*, confie no seu
      Apple ID.
 

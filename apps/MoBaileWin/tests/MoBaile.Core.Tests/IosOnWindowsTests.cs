@@ -59,7 +59,7 @@ public sealed class IosOnWindowsTests
             var start = calls.Single(c => c.Method == "wda.start").Params;
             Assert.AreEqual(Udid, start.GetProperty("udid").GetString());
             Assert.IsTrue(start.TryGetProperty("progress_token", out _), "o progresso vem pelo $/progress");
-            Assert.AreEqual("A assinatura do WebDriverAgent vence em 5 dias. Assine de novo no Sideloadly.", espelho.SignatureNote);
+            Assert.AreEqual("A assinatura do WebDriverAgent vence em 5 dias. Assine de novo no Impactor ou no Sideloadly.", espelho.SignatureNote);
             Assert.IsFalse(espelho.IsStartingWda);
         }
     }
@@ -74,7 +74,7 @@ public sealed class IosOnWindowsTests
             await espelho.StartCommand.ExecuteAsync(null);
             Assert.AreEqual(0, Count(calls, "wda.start"));
             Assert.AreEqual(1, Count(calls, "stream.start"));
-            Assert.AreEqual("A assinatura do WebDriverAgent vence em 1 dia. Assine de novo no Sideloadly.", espelho.SignatureNote);
+            Assert.AreEqual("A assinatura do WebDriverAgent vence em 1 dia. Assine de novo no Impactor ou no Sideloadly.", espelho.SignatureNote);
         }
     }
 
@@ -134,7 +134,7 @@ public sealed class IosOnWindowsTests
     {
         Assert.IsNull(MirrorViewModel.SignatureText(null, false));
         StringAssert.Contains(MirrorViewModel.SignatureText(null, true), "vence em breve", StringComparison.Ordinal);
-        Assert.AreEqual("A assinatura do WebDriverAgent vence em 0 dias. Assine de novo no Sideloadly.", MirrorViewModel.SignatureText(0, true));
+        Assert.AreEqual("A assinatura do WebDriverAgent vence em 0 dias. Assine de novo no Impactor ou no Sideloadly.", MirrorViewModel.SignatureText(0, true));
     }
 
     private static object Estado(bool running, int conexoes = 0) => new
