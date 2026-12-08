@@ -66,6 +66,8 @@ public sealed class EngineLocator
             // tools\ios: go-ios e o WebDriverAgent que vão no pacote
             // (tools/windows/ios-tools.json); o motor procura o ios.exe ali.
             environment["MOBAILE_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "ios");
+            // tools\android: o scrcpy do pacote (tools\android\scrcpy\scrcpy.exe).
+            environment["MOBAILE_ANDROID_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "android");
             return new EngineLaunch(bundledPython, ["-X", "utf8", "-s", "-m", "mobaile.rpc"], environment, DataDirectory, Bundled: true);
         }
 

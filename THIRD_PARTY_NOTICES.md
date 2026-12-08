@@ -46,6 +46,22 @@ cada um sob a própria licença. Nenhum deles é modificado pelo Mo baile.
 - Código-fonte e licença: <https://github.com/appium/WebDriverAgent>
   (`LICENSE`).
 
+## Android: Tela do aparelho (3.32.0)
+
+### scrcpy
+
+- Licença: **Apache-2.0**. Copyright (C) 2018 Genymobile; Copyright (C)
+  2018-2026 Romain Vimont.
+- Versão: 5.0.1, assets `scrcpy-win64-v5.0.1.zip` (x64) e
+  `scrcpy-winarm64-v5.0.1.zip` (arm64) da release
+  <https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1>, conferidos pelo
+  SHA-256 de `tools/windows/android-tools.json`. Ficam em
+  `tools\android\scrcpy\`, sem modificação e com o `LICENSE.txt` original. O
+  zip traz junto o adb e as bibliotecas que o scrcpy usa (SDL3, FFmpeg,
+  libusb), cada uma com a licença dela.
+- Roda como programa à parte: o motor só o lança e lê a saída dele.
+- Código-fonte: <https://github.com/Genymobile/scrcpy>.
+
 ## O que não vai no pacote
 
 - **Apple Mobile Device Support** (o serviço que faz o Windows enxergar o

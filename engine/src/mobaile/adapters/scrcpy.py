@@ -4,7 +4,9 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 from mobaile import compat
@@ -25,14 +27,72 @@ RECORD_READY_MARGIN_S = 0.2
 RECORD_READY_MARKER = "[server] INFO: Device:"
 
 
+# Titulo da janela embutida (3.32.0). O app do Windows acha a janela por ele e
+# pelo pid, entao precisa ser unico por execucao.
+EMBED_TITLE_PREFIX = "MoBaile-scrcpy-"
+# Fora da tela ate o app pegar a janela: sem isso ela pisca solta no desktop.
+OFFSCREEN = -32000
+# Linhas finais da saida do scrcpy, para explicar quando ele cai sozinho.
+TAIL_LINES = 30
+
+_EXIT_HINTS = (
+    ("unauthorized", "O aparelho nao autorizou a depuracao USB. Aceite o aviso no Android e tente de novo."),
+    ("device offline", "O aparelho esta offline para o adb. Reconecte o cabo ou reinicie a depuracao."),
+    ("not found", "O aparelho nao esta mais conectado."),
+    ("could not find any adb device", "O aparelho nao esta mais conectado."),
+)
+
+
+def bundled_dir() -> Path | None:
+    """Pasta do scrcpy que vai no pacote do Windows (tools/android/scrcpy).
+
+    `MOBAILE_ANDROID_TOOLS_DIR` (posto pelo app) aponta para tools/android. Sem
+    ela, vale o lugar fixo do pacote: <app>/tools/android, irmao de engine/.
+    """
+    raizes = []
+    env = os.environ.get("MOBAILE_ANDROID_TOOLS_DIR")
+    if env:
+        raizes.append(Path(env))
+    raizes.append(Path(__file__).resolve().parents[4] / "tools" / "android")
+    for raiz in raizes:
+        for pasta in (raiz / "scrcpy", raiz):
+            if (pasta / compat.executable_name("scrcpy")).is_file():
+                return pasta
+    return None
+
+
+def exit_message(tail: list[str], code: int | None) -> str:
+    """Frase para o dono quando o scrcpy fecha sem ninguem pedir."""
+    texto = "\n".join(tail).lower()
+    for chave, frase in _EXIT_HINTS:
+        if chave in texto:
+            return frase
+    erros = [linha for linha in tail if linha.startswith("ERROR")]
+    detalhe = erros[-1] if erros else (tail[-1] if tail else "")
+    base = "O espelho do scrcpy fechou"
+    if code is not None:
+        base += f" (codigo {code})"
+    return f"{base}. {detalhe}".strip()
+
+
 class ScrcpyManager:
-    def __init__(self, scrcpy_path: str | None = None):
+    def __init__(self, scrcpy_path: str | None = None,
+                 on_exit: Callable[[str, str], None] | None = None):
         self.scrcpy_path = scrcpy_path or self._locate_scrcpy()
         self.process: subprocess.Popen | None = None
         self.current_device_id: str | None = None
+        self.on_exit = on_exit
+        self.window_title: str | None = None
+        self.embed = False
+        self.control = True
+        self._lock = threading.Lock()
+        self._tail: deque[str] = deque(maxlen=TAIL_LINES)
         atexit.register(self.stop_mirror)
 
     def _locate_scrcpy(self) -> str | None:
+        pasta = bundled_dir()
+        if pasta is not None:
+            return str(pasta / compat.executable_name("scrcpy"))
         return compat.find_tool("scrcpy")
 
     def is_available(self) -> bool:
@@ -46,6 +106,11 @@ class ScrcpyManager:
             self.current_device_id = None
         return False
 
+    @property
+    def pid(self) -> int | None:
+        proc = self.process
+        return proc.pid if proc is not None and proc.poll() is None else None
+
     def build_command(
         self,
         device_id: str,
@@ -58,6 +123,7 @@ class ScrcpyManager:
         height: int = 820,
         borderless: bool = True,
         always_on_top: bool = True,
+        control: bool = True,
     ) -> list[str]:
         if not self.scrcpy_path:
             raise FileNotFoundError("Binário do scrcpy não encontrado.")
@@ -69,11 +135,15 @@ class ScrcpyManager:
             f"--window-title={title}",
             f"--max-fps={max_fps}",
             f"--max-size={max_size}",
-            "--stay-awake",
             "--no-audio",
             f"--window-width={width}",
             f"--window-height={height}",
         ]
+        if control:
+            cmd.append("--stay-awake")
+        else:
+            # Com o controle desligado o scrcpy recusa --stay-awake.
+            cmd.append("--no-control")
 
         if x is not None:
             cmd.append(f"--window-x={x}")
@@ -98,14 +168,23 @@ class ScrcpyManager:
         height: int = 820,
         borderless: bool = True,
         always_on_top: bool = True,
+        control: bool = True,
+        embed: bool = False,
+        adb_path: str | None = None,
     ) -> bool:
         if not self.is_available():
             return False
+        if embed:
+            # Janela que o app do Windows vai pendurar dentro da dele.
+            title = f"{EMBED_TITLE_PREFIX}{uuid.uuid4().hex[:12]}"
+            x = y = OFFSCREEN
+            borderless, always_on_top = True, False
 
         if self.is_running():
             if (
-                self.current_device_id == device_id
-                and getattr(self, "_last_pos", None) == (x, y, width, height, borderless)
+                not embed
+                and self.current_device_id == device_id
+                and getattr(self, "_last_pos", None) == (x, y, width, height, borderless, control)
             ):
                 return True
             self.stop_mirror()
@@ -121,41 +200,100 @@ class ScrcpyManager:
             height=height,
             borderless=borderless,
             always_on_top=always_on_top,
+            control=control,
         )
+        env = os.environ.copy()
+        if adb_path:
+            # O mesmo adb do motor: duas versoes do adb derrubam o servidor
+            # uma da outra ("adb server version doesn't match").
+            env["ADB"] = adb_path
 
         try:
-            self.process = subprocess.Popen(
+            proc = subprocess.Popen(
                 cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 # DEVNULL de proposito: sem isto o filho herda o stdin do
                 # motor, que e o canal JSON-RPC, e passa a consumir as
                 # linhas do protocolo. O sintoma e a chamada seguinte nunca
                 # responder — no app, janela travada sem erro.
                 stdin=subprocess.DEVNULL,
+                env=env,
+                # Grupo proprio: o scrcpy abre um `adb shell` que segura o
+                # servidor no aparelho; parar so o scrcpy deixava esse adb
+                # orfao (e o servidor vivo) a cada troca de aparelho.
+                **compat.new_process_group_kwargs(),
             )
-            self.current_device_id = device_id
-            self._last_pos = (x, y, width, height, borderless)
-            return True
+            compat.track_process_group(proc)
         except Exception:
             self.process = None
             self.current_device_id = None
             return False
+        with self._lock:
+            self.process = proc
+            self.current_device_id = device_id
+            self.window_title = title
+            self.embed = embed
+            self.control = control
+            self._last_pos = (x, y, width, height, borderless, control)
+            self._tail = deque(maxlen=TAIL_LINES)
+        threading.Thread(target=self._watch, args=(proc, device_id, self._tail), daemon=True,
+                         name="mobaile-scrcpy-vigia").start()
+        return True
 
-    def stop_mirror(self):
-        if self.process is not None:
+    def _watch(self, proc: subprocess.Popen, device_id: str, tail: deque[str]) -> None:
+        """Drena a saida (pipe cheio trava o scrcpy) e avisa se ele cair sozinho."""
+        if proc.stdout is not None:
             try:
-                if self.process.poll() is None:
-                    self.process.terminate()
-                    try:
-                        self.process.wait(timeout=1.5)
-                    except subprocess.TimeoutExpired:
-                        self.process.kill()
-            except Exception:
+                for linha in iter(proc.stdout.readline, b""):
+                    if not isinstance(linha, bytes):
+                        break  # fluxo que nao e de bytes: nada a drenar
+                    texto = linha.decode("utf-8", errors="replace").strip()
+                    if texto:
+                        tail.append(texto)
+            except (OSError, ValueError):
                 pass
-            finally:
+        code = proc.wait()
+        with self._lock:
+            meu = self.process is proc
+            if meu:
                 self.process = None
                 self.current_device_id = None
+        if not meu or self.on_exit is None:
+            return  # stop_mirror() pediu: nao e erro
+        mensagem = exit_message(list(tail), code)
+        logger.warning("scrcpy fechou sozinho: %s", mensagem)
+        try:
+            self.on_exit(device_id, mensagem)
+        except Exception:
+            logger.exception("Falha ao avisar o fim do scrcpy.")
+
+    def stop_mirror(self):
+        with self._lock:
+            proc, self.process = self.process, None
+            self.current_device_id = None
+        if proc is not None:
+            _stop_tree(proc)
+
+
+def _stop_tree(proc: subprocess.Popen) -> None:
+    """Para o scrcpy e o adb que ele abriu. Rapido: a Tela do aparelho troca de
+    aparelho na hora, entao vai direto ao terminate da arvore e depois ao kill."""
+    for step, prazo in (("terminate", 1.5), ("kill", 2.0)):
+        try:
+            if not compat.group_alive(proc):
+                return
+            compat.signal_process_group(proc, step)
+        except ProcessLookupError:
+            return
+        except (OSError, ValueError) as exc:
+            logger.debug("Degrau %s da parada do scrcpy falhou: %s", step, exc)
+        try:
+            proc.wait(timeout=prazo)
+        except subprocess.TimeoutExpired:
+            continue
+        except Exception:
+            return
 
 
 class ScrcpyRecording:

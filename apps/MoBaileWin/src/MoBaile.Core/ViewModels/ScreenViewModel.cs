@@ -5,19 +5,50 @@ using MoBaile.Core.Engine;
 
 namespace MoBaile.Core.ViewModels;
 
+/// <summary>Um aparelho na lista da Tela do aparelho: "nome · tipo", do mesmo alvo do Início.</summary>
+public sealed record DeviceChoice(HomeTarget Target)
+{
+    public string Label => string.IsNullOrWhiteSpace(Target.Name) ? $"{Target.Id} · {Target.KindLabel}" : $"{Target.Name} · {Target.KindLabel}";
+
+    public override string ToString() => Label;
+}
+
+/// <summary>De onde vem a imagem da Tela do aparelho.</summary>
+public enum ScreenMode
+{
+    /// <summary>Desligada.</summary>
+    None,
+
+    /// <summary>Android: o scrcpy, preso dentro da página como janela filha.</summary>
+    Scrcpy,
+
+    /// <summary>iPhone, ou Android sem scrcpy: quadros do <c>stream.frame</c>.</summary>
+    Frames,
+}
+
 /// <summary>
-/// Tela do aparelho: só mostra a tela do Android ou do iPhone, sem toque,
-/// hierarquia, inspetor nem WebDriverAgent. Liga com <c>stream.start</c>
-/// (15 fps, até 1280 px), desenha cada <c>stream.frame</c> do aparelho
-/// escolhido e para com <c>stream.stop</c> ao sair da tela. No iPhone sem WDA
-/// o motor manda capturas de tela (<c>source: "ios_screenshot"</c>).
+/// Tela do aparelho: só mostra a tela, sem hierarquia, inspetor nem
+/// WebDriverAgent.
+/// <list type="bullet">
+/// <item><b>Android</b>: <c>scrcpy.start</c> com <c>embed: true</c> (60 fps,
+/// até 1920 px, sem controle por padrão); a janela do scrcpy fica presa na área
+/// da imagem pelo <see cref="IEmbeddedWindowHost"/>. Sem scrcpy instalado, cai
+/// para os quadros do <c>stream.start</c>.</item>
+/// <item><b>iPhone</b>: <c>stream.start</c> (15 fps, até 1280 px). Sem WDA,
+/// o motor manda capturas (<c>source: "ios_screenshot"</c>).</item>
+/// </list>
+/// Sair da tela para tudo (<c>scrcpy.stop</c> ou <c>stream.stop</c>).
 /// </summary>
 public sealed class ScreenViewModel : PageViewModel
 {
     public const int Fps = 15;
     public const int MaxWidth = 1280;
+    public const int ScrcpyFps = 60;
+    public const int ScrcpyMaxSize = 1920;
+    public static readonly TimeSpan AttachTimeout = TimeSpan.FromSeconds(10);
     public const string ScreenshotSource = "ios_screenshot";
     public const string ScreenshotCaption = "iPhone sem WebDriverAgent: imagem por capturas (alguns quadros por segundo)";
+    public const string ScrcpyMissingNote = "scrcpy não encontrado; usando capturas";
 
     private readonly HomeViewModel? _home;
     private readonly Lock _frameGate = new();
@@ -28,50 +59,259 @@ public sealed class ScreenViewModel : PageViewModel
     private double _liveFps;
     private string? _source;
     private string? _streamError;
+    private string? _scrcpyNote;
     private long _framesShown;
+    private ScreenMode _mode;
+    private bool _controlWithMouse;
 
     public ScreenViewModel(EngineSession session, HomeViewModel? home = null)
         : base(session)
     {
         _home = home;
-        StartCommand = new AsyncRelayCommand(StartAsync, () => !IsStreaming);
-        StopCommand = new AsyncRelayCommand(StopAsync, () => IsStreaming);
-        session.NotificationOffUiThread += OnNotificationOffUi;
-        session.Notification += n =>
+        StartCommand = new AsyncRelayCommand(StartAsync, () => !IsStreaming && !NoDeviceForOs);
+        StopCommand = new AsyncRelayCommand(StopAsync, () => IsStreaming && !NoDeviceForOs);
+        RefreshDevicesCommand = new AsyncRelayCommand(RefreshDevicesAsync);
+        _selectedOs = MirrorViewModel.IsIos(session.Platform) ? Ios : Android;
+        if (home is not null)
         {
-            if (n.Method == "stream.error")
-            {
-                var error = EngineJson.Deserialize<StreamErrorNotice>(n.Params);
-                if (error.DeviceId is null || Session.DeviceId is null || error.DeviceId == Session.DeviceId)
-                {
-                    StreamError = error.Message;
-                }
-            }
-        };
+            home.Targets.CollectionChanged += (_, _) => RebuildDevices();
+        }
+
+        RebuildDevices();
+        session.NotificationOffUiThread += OnNotificationOffUi;
+        session.Notification += OnNotification;
         session.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(EngineSession.DeviceId) or nameof(EngineSession.Platform))
             {
                 OnPropertyChanged(nameof(DeviceLine));
                 OnPropertyChanged(nameof(HasDevice));
+                OnPropertyChanged(nameof(IsAndroid));
+                SyncFromSession();
+                OnPropertyChanged(nameof(NoDeviceForOs));
+                StartCommand.NotifyCanExecuteChanged();
+                StopCommand.NotifyCanExecuteChanged();
             }
         };
     }
 
+    public const string Android = "android";
+    public const string Ios = "ios";
+
+    private string _selectedOs;
+    private DeviceChoice? _selectedDevice;
+    private bool _syncing;
+
     public IAsyncRelayCommand StartCommand { get; }
 
     public IAsyncRelayCommand StopCommand { get; }
+
+    /// <summary>Relê os aparelhos (o mesmo <c>home.summary</c> do Início).</summary>
+    public IAsyncRelayCommand RefreshDevicesCommand { get; }
+
+    /// <summary>Aparelhos do sistema escolhido, dos mesmos alvos do Início.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<DeviceChoice> Devices { get; } = [];
+
+    /// <summary><c>android</c> ou <c>ios</c>. Trocar escolhe o primeiro aparelho desse sistema, ou para a vista se não há nenhum.</summary>
+    public string SelectedOs
+    {
+        get => _selectedOs;
+        set => _ = SetOsAsync(value);
+    }
+
+    public bool IsAndroidOs
+    {
+        get => SelectedOs == Android;
+        set
+        {
+            if (value)
+            {
+                SelectedOs = Android;
+            }
+        }
+    }
+
+    public bool IsIosOs
+    {
+        get => SelectedOs == Ios;
+        set
+        {
+            if (value)
+            {
+                SelectedOs = Ios;
+            }
+        }
+    }
+
+    /// <summary>Aparelho escolhido na lista. Escolher troca o aparelho da sessão (o mesmo do Início).</summary>
+    public DeviceChoice? SelectedDevice
+    {
+        get => _selectedDevice;
+        set
+        {
+            if (_syncing || value is null || Equals(value, _selectedDevice))
+            {
+                return;
+            }
+
+            _ = SelectDeviceAsync(value);
+        }
+    }
+
+    /// <summary>"Nenhum iPhone conectado" quando o sistema escolhido não tem aparelho.</summary>
+    public string? EmptyOsLine => Devices.Count > 0 ? null : SelectedOs == Ios ? "Nenhum iPhone conectado" : "Nenhum Android conectado";
+
+    public bool HasEmptyOsLine => EmptyOsLine is not null;
+
+    public async Task SetOsAsync(string os)
+    {
+        os = os == Ios ? Ios : Android;
+        if (os == _selectedOs)
+        {
+            return;
+        }
+
+        _selectedOs = os;
+        OnPropertyChanged(nameof(SelectedOs));
+        OnPropertyChanged(nameof(IsAndroidOs));
+        OnPropertyChanged(nameof(IsIosOs));
+        RebuildDevices();
+        if (Devices.Count == 0)
+        {
+            await StopViewAsync().ConfigureAwait(true);
+            return;
+        }
+
+        var current = Devices.FirstOrDefault(d => d.Target.Id == Session.DeviceId);
+        if (current is null)
+        {
+            await SelectDeviceAsync(Devices[0]).ConfigureAwait(true);
+        }
+        else if (!IsStreaming)
+        {
+            // Voltou para o sistema do aparelho da sessão: religa a vista dele.
+            await StartCoreAsync(!MirrorViewModel.IsIos(current.Target.Platform)).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Troca o aparelho da sessão (como o Início) e liga a vista certa para ele.</summary>
+    public async Task SelectDeviceAsync(DeviceChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        SetSelectedSilently(choice);
+        await StopViewAsync().ConfigureAwait(true);
+        var ok = await GuardAsync(() => Session.SelectDeviceAsync(choice.Target.Platform, choice.Target.Id)).ConfigureAwait(true);
+        if (ok)
+        {
+            await StartCoreAsync(!MirrorViewModel.IsIos(choice.Target.Platform)).ConfigureAwait(true);
+        }
+    }
+
+    private Task StopViewAsync() => IsStreaming ? StopAsync() : Task.CompletedTask;
+
+    private async Task RefreshDevicesAsync()
+    {
+        if (_home is not null)
+        {
+            await _home.RefreshAsync().ConfigureAwait(true);
+        }
+
+        RebuildDevices();
+    }
+
+    private void RebuildDevices()
+    {
+        var targets = _home?.Targets ?? [];
+        var os = _selectedOs;
+        var choices = targets
+            .Where(t => (MirrorViewModel.IsIos(t.Platform) ? Ios : Android) == os)
+            .Select(t => new DeviceChoice(t))
+            .ToList();
+        _syncing = true;
+        try
+        {
+            HomeViewModel.Replace(Devices, choices);
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        SetSelectedSilently(Devices.FirstOrDefault(d => d.Target.Id == Session.DeviceId));
+        OnPropertyChanged(nameof(EmptyOsLine));
+        OnPropertyChanged(nameof(HasEmptyOsLine));
+        OnPropertyChanged(nameof(NoDeviceForOs));
+        OnPropertyChanged(nameof(DeviceLine));
+        OnPropertyChanged(nameof(IsAndroid));
+        StartCommand.NotifyCanExecuteChanged();
+        StopCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// O sistema escolhido no topo não tem aparelho (e o da sessão é do outro
+    /// sistema): a barra mostra o aviso e Ligar/Parar ficam desligados.
+    /// </summary>
+    public bool NoDeviceForOs =>
+        _home is not null && Devices.Count == 0 &&
+        (Session.DeviceId is null || (MirrorViewModel.IsIos(Session.Platform) ? Ios : Android) != SelectedOs);
+
+    /// <summary>O Início trocou o aparelho: a barra acompanha.</summary>
+    private void SyncFromSession()
+    {
+        if (Session.DeviceId is null)
+        {
+            return;
+        }
+
+        var os = MirrorViewModel.IsIos(Session.Platform) ? Ios : Android;
+        if (os != _selectedOs)
+        {
+            _selectedOs = os;
+            OnPropertyChanged(nameof(SelectedOs));
+            OnPropertyChanged(nameof(IsAndroidOs));
+            OnPropertyChanged(nameof(IsIosOs));
+            RebuildDevices();
+        }
+        else
+        {
+            SetSelectedSilently(Devices.FirstOrDefault(d => d.Target.Id == Session.DeviceId) ?? _selectedDevice);
+        }
+    }
+
+    private void SetSelectedSilently(DeviceChoice? choice)
+    {
+        _syncing = true;
+        try
+        {
+            _selectedDevice = choice;
+            OnPropertyChanged(nameof(SelectedDevice));
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    /// <summary>Quem prende a janela do scrcpy na página. Sem ele (testes, Core puro), o scrcpy sobe mas não é preso.</summary>
+    public IEmbeddedWindowHost? EmbedHost { get; set; }
 
     /// <summary>Quadro novo pronto (thread da interface). A tela troca a imagem.</summary>
     public event Action<MirrorFrame>? FrameReady;
 
     public bool HasDevice => Session.DeviceId is not null;
 
+    public bool IsAndroid => HasDevice && !NoDeviceForOs && !MirrorViewModel.IsIos(Session.Platform);
+
     /// <summary>"iPhone · nome (id)" ou o que houver.</summary>
     public string DeviceLine
     {
         get
         {
+            if (NoDeviceForOs)
+            {
+                return EmptyOsLine!;
+            }
+
             if (Session.DeviceId is not { } id)
             {
                 return "Nenhum aparelho escolhido. Escolha um no Início.";
@@ -83,6 +323,22 @@ public sealed class ScreenViewModel : PageViewModel
         }
     }
 
+    public ScreenMode Mode
+    {
+        get => _mode;
+        private set
+        {
+            if (SetProperty(ref _mode, value))
+            {
+                OnPropertyChanged(nameof(IsEmbedded));
+                OnPropertyChanged(nameof(FpsLine));
+            }
+        }
+    }
+
+    /// <summary>O scrcpy está na área da imagem (a imagem do quadro fica escondida).</summary>
+    public bool IsEmbedded => Mode == ScreenMode.Scrcpy;
+
     public bool IsStreaming
     {
         get => _isStreaming;
@@ -92,10 +348,18 @@ public sealed class ScreenViewModel : PageViewModel
             {
                 _isStreaming = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(FpsLine));
                 StartCommand.NotifyCanExecuteChanged();
                 StopCommand.NotifyCanExecuteChanged();
             }
         }
+    }
+
+    /// <summary>Android: o mouse controla o aparelho. Mudar com o scrcpy ligado reinicia o scrcpy.</summary>
+    public bool ControlWithMouse
+    {
+        get => _controlWithMouse;
+        set => _ = SetControlAsync(value);
     }
 
     public MirrorFrame? Frame
@@ -119,9 +383,11 @@ public sealed class ScreenViewModel : PageViewModel
         }
     }
 
-    public string FpsLine => IsStreaming || LiveFps > 0
-        ? string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"{LiveFps:0.#} fps")
-        : string.Empty;
+    public string FpsLine => Mode == ScreenMode.Scrcpy && IsStreaming
+        ? $"scrcpy · {ScrcpyFps} fps"
+        : IsStreaming || LiveFps > 0
+            ? string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"{LiveFps:0.#} fps")
+            : string.Empty;
 
     /// <summary>De onde vêm os quadros (<c>source</c> do <c>stream.start</c>).</summary>
     public string? Source
@@ -138,7 +404,7 @@ public sealed class ScreenViewModel : PageViewModel
 
     public string? SourceCaption => Source == ScreenshotSource ? ScreenshotCaption : null;
 
-    /// <summary>Aviso do motor (<c>stream.error</c>), em português, como veio.</summary>
+    /// <summary>Aviso do motor (<c>stream.error</c> ou <c>scrcpy.exited</c>), em português, como veio.</summary>
     public string? StreamError
     {
         get => _streamError;
@@ -153,48 +419,199 @@ public sealed class ScreenViewModel : PageViewModel
 
     public bool HasStreamError => !string.IsNullOrEmpty(StreamError);
 
+    /// <summary>Android sem scrcpy: aviso de que a imagem vem por capturas.</summary>
+    public string? ScrcpyNote
+    {
+        get => _scrcpyNote;
+        private set
+        {
+            if (SetProperty(ref _scrcpyNote, value))
+            {
+                OnPropertyChanged(nameof(HasScrcpyNote));
+            }
+        }
+    }
+
+    public bool HasScrcpyNote => !string.IsNullOrEmpty(ScrcpyNote);
+
     /// <summary>A tela abriu: liga sozinha se há aparelho escolhido.</summary>
     public Task OnShownAsync() => HasDevice && !IsStreaming ? StartAsync() : Task.CompletedTask;
 
-    /// <summary>Saiu da tela: para o stream (o Espelho liga o dele quando precisar).</summary>
-    public Task OnHiddenAsync() => IsStreaming ? StopAsync() : Task.CompletedTask;
+    /// <summary>Saiu da tela: para o scrcpy ou o stream (o Espelho liga o dele quando precisar).</summary>
+    public Task OnHiddenAsync()
+    {
+        EmbedHost?.SetVisible(false);
+        return IsStreaming ? StopAsync() : Task.CompletedTask;
+    }
 
-    /// <summary>Janela minimizada: o motor para de capturar.</summary>
-    public Task SetVisibleAsync(bool visible) => !IsStreaming
-        ? Task.CompletedTask
-        : GuardAsync(() => Session.CallAsync(visible ? "stream.resume" : "stream.pause"));
+    /// <summary>Janela minimizada: esconde o scrcpy, ou o motor para de capturar.</summary>
+    public Task SetVisibleAsync(bool visible)
+    {
+        if (!IsStreaming)
+        {
+            return Task.CompletedTask;
+        }
 
-    private async Task StartAsync()
+        if (Mode == ScreenMode.Scrcpy)
+        {
+            EmbedHost?.SetVisible(visible);
+            return Task.CompletedTask;
+        }
+
+        return GuardAsync(() => Session.CallAsync(visible ? "stream.resume" : "stream.pause"));
+    }
+
+    /// <summary>Liga ou desliga o controle pelo mouse; com o scrcpy ligado, reinicia com o novo valor.</summary>
+    public async Task SetControlAsync(bool value)
+    {
+        if (_controlWithMouse == value)
+        {
+            return;
+        }
+
+        _controlWithMouse = value;
+        OnPropertyChanged(nameof(ControlWithMouse));
+        if (Mode == ScreenMode.Scrcpy && IsStreaming)
+        {
+            await StopAsync().ConfigureAwait(true);
+            await StartAsync().ConfigureAwait(true);
+        }
+    }
+
+    private Task StartAsync()
     {
         if (Session.DeviceId is null)
         {
             Error = "Escolha um aparelho no Início para ver a tela dele.";
+            return Task.CompletedTask;
+        }
+
+        return StartCoreAsync(IsAndroid);
+    }
+
+    /// <summary>Liga a vista certa. <paramref name="android"/> vem de fora quando o aparelho acabou de ser trocado.</summary>
+    private async Task StartCoreAsync(bool android)
+    {
+        StreamError = null;
+        if (!android)
+        {
+            ScrcpyNote = null;
+        }
+
+        if (android && await StartScrcpyAsync().ConfigureAwait(true))
+        {
             return;
         }
 
-        StreamError = null;
+        if (HasError)
+        {
+            return;
+        }
+
         await GuardAsync(async () =>
         {
             var started = await Session.CallAsync<StreamStarted>(
                 "stream.start",
                 new Dictionary<string, object?> { ["fps"] = Fps, ["max_width"] = MaxWidth }).ConfigureAwait(true);
             Source = started.Source;
+            Mode = ScreenMode.Frames;
             IsStreaming = true;
-            OnPropertyChanged(nameof(FpsLine));
         }).ConfigureAwait(true);
+    }
+
+    /// <summary>Android: sobe o scrcpy embutido. Devolve falso quando não há scrcpy (aí vale o stream de quadros).</summary>
+    private async Task<bool> StartScrcpyAsync()
+    {
+        var handled = false;
+        await GuardAsync(async () =>
+        {
+            var status = await Session.CallAsync<ScrcpyStatus>("scrcpy.status").ConfigureAwait(true);
+            if (!status.Available)
+            {
+                ScrcpyNote = ScrcpyMissingNote;
+                return;
+            }
+
+            ScrcpyNote = null;
+            handled = true;
+            var started = await Session.CallAsync<ScrcpyStarted>(
+                "scrcpy.start",
+                new Dictionary<string, object?>
+                {
+                    ["embed"] = true,
+                    ["control"] = ControlWithMouse,
+                    ["fps"] = ScrcpyFps,
+                    ["max_size"] = ScrcpyMaxSize,
+                }).ConfigureAwait(true);
+            Source = null;
+            Mode = ScreenMode.Scrcpy;
+            IsStreaming = true;
+            if (EmbedHost is { } host && !string.IsNullOrEmpty(started.WindowTitle))
+            {
+                var attached = await host.AttachAsync(started.WindowTitle, started.Pid, AttachTimeout).ConfigureAwait(true);
+                if (!attached)
+                {
+                    await Session.CallAsync("scrcpy.stop").ConfigureAwait(true);
+                    IsStreaming = false;
+                    Mode = ScreenMode.None;
+                    throw new EngineException(
+                        EngineFailure.NotStarted,
+                        "O scrcpy abriu, mas a janela dele não apareceu em 10 s para ficar dentro do Mo baile. Clique em Ligar de novo.");
+                }
+            }
+        }).ConfigureAwait(true);
+        return handled;
     }
 
     private Task StopAsync() => GuardAsync(async () =>
     {
+        var mode = Mode;
         IsStreaming = false;
-        await Session.CallAsync("stream.stop").ConfigureAwait(true);
+        Mode = ScreenMode.None;
+        if (mode == ScreenMode.Scrcpy)
+        {
+            EmbedHost?.Detach();
+            await Session.CallAsync("scrcpy.stop").ConfigureAwait(true);
+        }
+        else
+        {
+            await Session.CallAsync("stream.stop").ConfigureAwait(true);
+        }
+
         LiveFps = 0;
-        OnPropertyChanged(nameof(FpsLine));
     });
+
+    private bool IsForThisDevice(string? deviceId) => deviceId is null || Session.DeviceId is null || deviceId == Session.DeviceId;
+
+    private void OnNotification(EngineNotification n)
+    {
+        if (n.Method == "stream.error")
+        {
+            var error = EngineJson.Deserialize<StreamErrorNotice>(n.Params);
+            if (IsForThisDevice(error.DeviceId))
+            {
+                StreamError = error.Message;
+            }
+        }
+        else if (n.Method == "scrcpy.exited")
+        {
+            var exited = EngineJson.Deserialize<ScrcpyExited>(n.Params);
+            if (IsForThisDevice(exited.DeviceId))
+            {
+                StreamError = exited.Message;
+                if (Mode == ScreenMode.Scrcpy)
+                {
+                    EmbedHost?.Detach();
+                    IsStreaming = false;
+                    Mode = ScreenMode.None;
+                }
+            }
+        }
+    }
 
     private void OnNotificationOffUi(EngineNotification notification)
     {
-        if (notification.Method != "stream.frame" || !_isStreaming)
+        if (notification.Method != "stream.frame" || !_isStreaming || _mode != ScreenMode.Frames)
         {
             return;
         }

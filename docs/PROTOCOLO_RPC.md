@@ -32,6 +32,7 @@ Mensagem sem `id`, empurrada pelo motor. A interface não faz polling.
 | `stream.frame` | Um quadro novo, apenas quando a tela mudou. `device_id` diz de qual aparelho ele veio; quadro capturado antes de uma troca de aparelho não é emitido. Desde a 3.6 traz `format` (`jpeg`, o padrão, ou `png`) e `image_base64`; `png_base64` continua presente só quando o formato é PNG. No iOS, com o MJPEG do WebDriverAgent no ar (porta `WDA_MJPEG_PORT`, padrão 9100), o motor pede ao WDA quadros reduzidos (`mjpegScalingFactor`) para caberem no `max_width` e repassa o JPEG sem reencodar; se ainda vier maior, reduz e reencoda |
 | `stream.settled` | A tela parou de mudar. É o momento certo de reler a hierarquia |
 | `stream.error` | `{device_id, message}`: o espelho não consegue mais ler a tela (3.31.0). Hoje só a tela do iPhone sem WebDriverAgent avisa assim, por exemplo com o Modo de desenvolvedor desligado ou o cabo solto. O texto já diz o que fazer |
+| `scrcpy.exited` | `{device_id, message}`: o scrcpy fechou sem `scrcpy.stop` (cabo solto, depuração não autorizada). O texto já diz o que fazer (3.32.0) |
 | `proxy.event` | Uma requisição HTTP foi observada |
 | `analytics.event` | Um evento de tagueamento foi capturado |
 | `device.changed` | Um alvo foi conectado ou desconectado. `device_id` nulo significa que sumiu. Não é emitida pela escolha manual (`session.select_device`) nem ao ligar o vigia com um alvo já escolhido: só a chegada e a saída de um alvo geram a notificação (3.5.2) |
@@ -249,7 +250,7 @@ Métodos com `"progress": true` no contrato emitem, enquanto trabalham:
 | `stream.stats` | — | quadros capturados, emitidos, descartados, fps medido |
 | `stream.pause` | — | para de capturar sem desligar o espelho (janela oculta, coberta ou minimizada). Vale também para o espelho que ligar depois, até o `stream.resume`. Durante `flow.run`, `flow.maestro_run` ou a escuta passiva o espelho continua, e a pausa passa a valer quando eles terminam. Devolve `{running, paused, kept_for}`: `kept_for` é `flow`, `passive` ou nulo. Idempotente |
 | `stream.resume` | — | volta a capturar e reenvia o quadro atual mesmo se a tela não mudou. Devolve `{running, paused, kept_for}`. Idempotente |
-| `scrcpy.start` | `fps`, `max_size`, `title`, `always_on_top` | inicia janela nativa a 60 FPS com baixíssima latência |
+| `scrcpy.start` | `fps`, `max_size`, `title`, `always_on_top`, `control` (padrão `true`; `false` só mostra a tela, com `--no-control`), `embed` (3.32.0: janela sem borda, fora da tela, sem ficar por cima e com título único `MoBaile-scrcpy-…`, para o app do Windows pendurar dentro da Tela do aparelho) | inicia janela nativa a 60 FPS com baixíssima latência. Devolve `{started, running, device_id, embed, control}` e, quando sobe, `pid` e `window_title`. Usa o mesmo adb do motor. No Windows, o scrcpy do pacote (`tools\android\scrcpy`) vem antes do instalado |
 | `scrcpy.stop` | — | encerra o espelhamento scrcpy |
 | `scrcpy.status` | — | `{available, running}` |
 

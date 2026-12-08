@@ -467,3 +467,31 @@ public sealed record StreamErrorNotice
     public string? DeviceId { get; init; }
     public string Message { get; init; } = string.Empty;
 }
+
+// ------------------------------------------------------------------ scrcpy embutido (Tela do aparelho)
+
+/// <summary><c>scrcpy.status</c>.</summary>
+public sealed record ScrcpyStatus
+{
+    public bool Available { get; init; }
+    public bool Running { get; init; }
+}
+
+/// <summary><c>scrcpy.start</c> com <c>embed: true</c>: a janela sem borda, fora da tela, com título único.</summary>
+public sealed record ScrcpyStarted
+{
+    public bool Started { get; init; }
+    public bool Running { get; init; }
+    public string? DeviceId { get; init; }
+    public int Pid { get; init; }
+    public string? WindowTitle { get; init; }
+    public bool Embed { get; init; }
+    public bool Control { get; init; }
+}
+
+/// <summary><c>scrcpy.exited</c>: o scrcpy fechou sozinho; <c>message</c> já vem em português.</summary>
+public sealed record ScrcpyExited
+{
+    public string? DeviceId { get; init; }
+    public string Message { get; init; } = string.Empty;
+}

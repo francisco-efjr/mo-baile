@@ -231,6 +231,7 @@ NOTIFICATIONS: tuple[str, ...] = (
     "stream.frame",
     "stream.settled",
     "stream.error",
+    "scrcpy.exited",
     "proxy.event",
     "analytics.event",
     "device.changed",

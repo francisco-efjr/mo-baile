@@ -5,6 +5,33 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.32.0] - 2026-12-08
+
+### Adicionado
+
+- **Android pelo scrcpy dentro da janela (Windows).** Na Tela do aparelho, o
+  Android aparece pelo scrcpy a 60 fps, preso dentro da página: a janela do
+  scrcpy vira parte da do Mo baile, acompanha o tamanho, a Tela cheia e o
+  menu lateral, e some ao sair da página. Por padrão só mostra a tela; a chave
+  **Controlar com o mouse** liga o toque e o teclado. Sem scrcpy, a página
+  volta às capturas.
+- **Escolher sistema e aparelho na própria Tela do aparelho:** Android ou
+  iPhone, a lista de aparelhos daquele sistema e o botão de atualizar. A troca
+  vale para o app inteiro, como no Início.
+- **scrcpy 5.0.1 no pacote do Windows** (`toolsndroid\scrcpy`, x64 e
+  arm64), conferido pelo SHA-256 de `tools/windows/android-tools.json`; o
+  motor prefere esse ao instalado. Aviso de licença em
+  `THIRD_PARTY_NOTICES.md`.
+- `scrcpy.start` ganha `embed` e `control` e devolve `pid` e `window_title`;
+  notificação nova **`scrcpy.exited`** quando o scrcpy fecha sozinho, com o
+  que fazer.
+
+### Corrigido
+
+- Parar o scrcpy deixava órfão o `adb shell` que segura o servidor no
+  aparelho; o scrcpy seguinte podia travar logo depois de enviar o servidor.
+  Agora a parada leva a árvore inteira. O scrcpy usa o mesmo adb do motor.
+
 ## [3.31.0] - 2026-12-08
 
 ### Adicionado

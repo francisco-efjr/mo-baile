@@ -240,7 +240,8 @@ class EngineServer:
 
         self.adb = ADBBridge()
         self.ios = IOSBridge()
-        self.scrcpy = ScrcpyManager()
+        self.scrcpy = ScrcpyManager(on_exit=lambda dev, msg: self.notify(
+            "scrcpy.exited", {"device_id": dev, "message": msg}))
         # Ninguem drena a fila de eventos no app nativo: so o callback (K7).
         self.proxy = MobileNetworkProxy(queue_events=False)
         # Mesmo historico e mesma notificacao do proxy: para o front, e so
@@ -1526,6 +1527,10 @@ class EngineServer:
         max_size = validate_integer(params.get("max_size") or 1080, "max_size", minimum=16, maximum=16384)
         always_on_top = bool(params.get("always_on_top", True))
         title = str(params.get("title") or f"Mo baile — {device}")
+        # embed (3.32.0): janela sem borda, fora da tela e com titulo unico,
+        # para o app do Windows pendurar dentro da Tela do aparelho.
+        embed = bool(params.get("embed", False))
+        control = bool(params.get("control", True))
 
         ok = self.scrcpy.start_mirror(
             device_id=device,
@@ -1533,12 +1538,21 @@ class EngineServer:
             max_fps=fps,
             max_size=max_size,
             always_on_top=always_on_top,
+            control=control,
+            embed=embed,
+            adb_path=self.adb.adb_path,
         )
-        return {
+        resultado = {
             "started": ok,
             "running": self.scrcpy.is_running(),
             "device_id": device,
+            "embed": embed,
+            "control": control,
         }
+        if ok:
+            resultado["pid"] = self.scrcpy.pid
+            resultado["window_title"] = self.scrcpy.window_title
+        return resultado
 
     def scrcpy_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
         self.scrcpy.stop_mirror()

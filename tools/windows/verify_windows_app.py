@@ -70,6 +70,27 @@ def ios_tools(pacote: Path) -> int:
     return total
 
 
+def android_tools(pacote: Path) -> str:
+    """scrcpy no pacote, vindo de um zip do manifesto (origem.json). Devolve o resumo."""
+    manifesto = json.loads((ROOT / "tools" / "windows" / "android-tools.json").read_text(encoding="utf-8"))
+    destino = pacote / Path(manifesto["destino"].replace("\\", "/"))
+    resumos = []
+    for nome in sorted({f["nome"] for f in manifesto["ferramentas"]}):
+        entradas = [f for f in manifesto["ferramentas"] if f["nome"] == nome]
+        pasta = destino / entradas[0]["extrair"]
+        origem_arq = pasta / "origem.json"
+        if not origem_arq.is_file():
+            raise SystemExit(f"FALHA: {nome}: {origem_arq} não existe")
+        origem = json.loads(origem_arq.read_text(encoding="utf-8-sig"))
+        if not any(origem.get("sha256") == f["sha256"] and origem.get("arch") == f["arch"] for f in entradas):
+            raise SystemExit(f"FALHA: {nome}: origem {origem} não está no android-tools.json")
+        for essencial in ("scrcpy.exe", "scrcpy-server", "adb.exe"):
+            if not (pasta / essencial).is_file():
+                raise SystemExit(f"FALHA: {nome}: {essencial} faltando em {pasta}")
+        resumos.append(f"{nome} {origem['versao']} ({origem['arch']})")
+    return ", ".join(resumos)
+
+
 def pymobiledevice3_pin() -> str:
     for linha in (ROOT / "tools" / "windows" / "requirements-embed.txt").read_text(encoding="utf-8").splitlines():
         if linha.startswith("pymobiledevice3=="):
@@ -144,18 +165,19 @@ def main(argv: list[str]) -> int:
         raise SystemExit(f"FALHA: motor embutido difere do engine/src: {diferentes}")
 
     ferramentas = ios_tools(pacote)
+    android = android_tools(pacote)
 
     python = pacote / "engine" / "python" / "python.exe"
     if not python.is_file():
         raise SystemExit(f"FALHA: {python} não existe")
     if os.name == "nt" and pular_handshake:
         print(f"OK parcial {versao}: app, motor idêntico ({len(embutido)} arquivos) e {ferramentas} ferramentas "
-              "do iPhone conferidas; handshake e pymobiledevice3 pulados (Python de outra arquitetura)")
+              f"do iPhone conferidas, {android}; handshake e pymobiledevice3 pulados (Python de outra arquitetura)")
     elif os.name == "nt":
         handshake(python, versao)
         pmd3 = pymobiledevice3(python)
         print(f"OK Mo baile {versao} para Windows: app, motor idêntico ({len(embutido)} arquivos), "
-              f"{ferramentas} ferramentas do iPhone conferidas, handshake e pymobiledevice3 {pmd3} no Python embutido")
+              f"{ferramentas} ferramentas do iPhone conferidas, {android}, handshake e pymobiledevice3 {pmd3} no Python embutido")
     else:
         print(f"OK parcial {versao}: motor idêntico ({len(embutido)} arquivos) e {ferramentas} ferramentas do iPhone; "
               "app, handshake e pymobiledevice3 só no Windows")

@@ -120,6 +120,17 @@ jobs:
           & $py -X utf8 -s -m pymobiledevice3 --help | Select-Object -First 5
           if ($LASTEXITCODE -ne 0) { throw 'pymobiledevice3 --help falhou no Python embutido' }
           Write-Host "go-ios $goios e pymobiledevice3 de pé no pacote."
+      # Tela do aparelho (3.32.0): o scrcpy de tools/windows/android-tools.json
+      # vai em tools\android\scrcpy e mostra o Android embutido na janela.
+      - name: scrcpy do pacote responde
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Where-Object Name -like 'MoBaile-*-windows-x64' | Select-Object -First 1
+          $versao = ((Get-Content tools/windows/android-tools.json -Raw | ConvertFrom-Json).ferramentas | Where-Object arch -eq 'x64').versao
+          $saida = (& (Join-Path $dir.FullName 'tools\android\scrcpy\scrcpy.exe') --version 2>&1) -join ' '
+          if ($saida -notmatch [regex]::Escape("scrcpy $versao")) { throw "scrcpy não respondeu a versão $versao (saída: $saida)" }
+          Write-Host "scrcpy $versao de pé no pacote."
       - name: Abrir o app e conferir que a janela sobe
         if: matrix.arch == 'x64'
         shell: pwsh

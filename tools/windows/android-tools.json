@@ -1,0 +1,28 @@
+{
+  "_comentario": "Ferramentas do Android dentro do pacote do Windows (3.32.0). O scrcpy (Apache-2.0) mostra a tela do Android embutida na Tela do aparelho. Uma entrada por arquitetura; o empacotamento usa a da arquitetura do pacote. Cada zip vem da release fixa e é conferido pelo SHA-256 que o GitHub publica como digest do asset. Para atualizar: troque url, sha256 e conferir juntos e rode o workflow Windows.",
+  "destino": "tools\\android",
+  "ferramentas": [
+    {
+      "nome": "scrcpy",
+      "versao": "5.0.1",
+      "licenca": "Apache-2.0",
+      "arch": "x64",
+      "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip",
+      "arquivo": "scrcpy-win64-v5.0.1.zip",
+      "sha256": "b12a2c4ee8be317422451fc7dcf8ee20a71b5ea7ef9ad73ddd825a25316227a5",
+      "extrair": "scrcpy",
+      "subpasta": "scrcpy-win64-v5.0.1"
+    },
+    {
+      "nome": "scrcpy",
+      "versao": "5.0.1",
+      "licenca": "Apache-2.0",
+      "arch": "arm64",
+      "url": "https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-winarm64-v5.0.1.zip",
+      "arquivo": "scrcpy-winarm64-v5.0.1.zip",
+      "sha256": "16c3fc2068df64946f670e3504b4752073ebae47a416a45b46e79a5ab19c689b",
+      "extrair": "scrcpy",
+      "subpasta": "scrcpy-winarm64-v5.0.1"
+    }
+  ]
+}

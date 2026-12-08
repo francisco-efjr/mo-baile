@@ -184,6 +184,12 @@ public sealed partial class MainWindow : Window
         EngineBar.Message = "Desligando o motor…";
         try
         {
+            // O scrcpy preso na Tela do aparelho fecha antes do motor (o motor também o derruba).
+            if (_viewModels is not null && _session.IsReady)
+            {
+                await Task.WhenAny(_viewModels.Screen.OnHiddenAsync(), Task.Delay(3000));
+            }
+
             await _session.DisposeAsync();
         }
         catch (Exception exc) when (exc is EngineException or IOException or InvalidOperationException)

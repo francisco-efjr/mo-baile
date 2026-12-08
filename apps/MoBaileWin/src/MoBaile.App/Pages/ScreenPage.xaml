@@ -5,17 +5,49 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:MoBaile.App.Pages">
 
-    <!-- Só a tela do aparelho: sem toque, hierarquia nem inspetor. -->
+    <Page.Resources>
+        <local:PassThroughConverter x:Key="PassThrough" />
+    </Page.Resources>
+
+    <!-- Só a tela do aparelho: sem hierarquia nem inspetor. No Android, o scrcpy
+         fica preso em cima da área ScreenArea; os avisos ficam fora dela. -->
     <Grid RowSpacing="8">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- Sistema e aparelho: a mesma escolha do Início (session.select_device). -->
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="0">
+                <ToggleButton x:Name="AndroidToggle" Content="Android" CornerRadius="4,0,0,4" MinWidth="88"
+                              IsChecked="{x:Bind ViewModel.IsAndroidOs, Mode=OneWay}" Click="Android_Click" />
+                <ToggleButton x:Name="IosToggle" Content="iPhone" CornerRadius="0,4,4,0" MinWidth="88"
+                              IsChecked="{x:Bind ViewModel.IsIosOs, Mode=OneWay}" Click="Ios_Click" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" MinWidth="280" PlaceholderText="Aparelho" DisplayMemberPath="Label"
+                      DropDownOpened="Devices_DropDownOpened" DropDownClosed="Devices_DropDownClosed"
+                      ItemsSource="{x:Bind ViewModel.Devices}"
+                      SelectedItem="{x:Bind ViewModel.SelectedDevice, Mode=TwoWay, Converter={StaticResource PassThrough}}"
+                      AutomationProperties.Name="Aparelho" />
+            <Button Grid.Column="2" Command="{x:Bind ViewModel.RefreshDevicesCommand}" ToolTipService.ToolTip="Atualizar a lista de aparelhos"
+                    AutomationProperties.Name="Atualizar a lista de aparelhos">
+                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -30,24 +62,30 @@
             </StackPanel>
             <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.FpsLine, Mode=OneWay}" FontFamily="Consolas" VerticalAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.Name="Quadros por segundo" />
-            <Button Grid.Column="2" Content="Ligar" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.StartCommand}" />
-            <Button Grid.Column="3" Content="Parar" Command="{x:Bind ViewModel.StopCommand}" />
-            <ToggleButton x:Name="FullScreenToggle" Grid.Column="4" Content="Tela cheia" Click="FullScreen_Click" />
+            <ToggleSwitch Grid.Column="2" OnContent="Controlar com o mouse" OffContent="Controlar com o mouse" MinWidth="0"
+                          IsOn="{x:Bind ViewModel.ControlWithMouse, Mode=TwoWay}"
+                          Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.IsAndroid), Mode=OneWay}"
+                          AutomationProperties.Name="Controlar com o mouse" />
+            <Button Grid.Column="3" Content="Ligar" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.StartCommand}" />
+            <Button Grid.Column="4" Content="Parar" Command="{x:Bind ViewModel.StopCommand}" />
+            <ToggleButton x:Name="FullScreenToggle" Grid.Column="5" Content="Tela cheia" Click="FullScreen_Click" />
         </Grid>
 
-        <StackPanel Grid.Row="1" Spacing="8">
+        <StackPanel Grid.Row="2" Spacing="8">
             <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="Não deu certo"
                      Message="{x:Bind ViewModel.Error, Mode=OneWay}" IsClosable="False" />
             <InfoBar IsOpen="{x:Bind ViewModel.HasStreamError, Mode=OneWay}" Severity="Warning" Title="A tela do aparelho parou"
                      Message="{x:Bind ViewModel.StreamError, Mode=OneWay}" IsClosable="False" />
+            <InfoBar IsOpen="{x:Bind ViewModel.HasScrcpyNote, Mode=OneWay}" Severity="Informational" Title="scrcpy"
+                     Message="{x:Bind ViewModel.ScrcpyNote, Mode=OneWay}" IsClosable="False" />
         </StackPanel>
 
-        <Border Grid.Row="2" CornerRadius="8" Background="{ThemeResource MbDeviceBezelBrush}" Padding="8">
-            <Grid AutomationProperties.Name="Tela do aparelho">
+        <Border Grid.Row="3" CornerRadius="8" Background="{ThemeResource MbDeviceBezelBrush}" Padding="8">
+            <Grid x:Name="ScreenArea" AutomationProperties.Name="Tela do aparelho" SizeChanged="ScreenArea_SizeChanged">
                 <Image x:Name="ScreenImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <StackPanel x:Name="EmptyScreen" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" MaxWidth="320">
                     <FontIcon Glyph="&#xE7F4;" FontSize="40" Foreground="#AAFFFFFF" />
-                    <TextBlock Text="Escolha um aparelho no Início. A tela dele aparece aqui sozinha." TextWrapping="Wrap"
+                    <TextBlock Text="Escolha o sistema e o aparelho acima. A tela dele aparece aqui sozinha." TextWrapping="Wrap"
                                TextAlignment="Center" Foreground="#DDFFFFFF" />
                 </StackPanel>
             </Grid>

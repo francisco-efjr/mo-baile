@@ -143,6 +143,34 @@ foreach ($tool in $iosManifest.ferramentas) {
     }
 }
 
+Step "Ferramentas do Android (tools\windows\android-tools.json, $Arch)"
+$androidManifest = Get-Content (Join-Path $Root 'tools\windows\android-tools.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$androidDir = Join-Path $Out $androidManifest.destino
+New-Item -ItemType Directory -Force -Path $androidDir | Out-Null
+foreach ($tool in @($androidManifest.ferramentas | Where-Object { $_.arch -eq $Arch })) {
+    $toolZip = Join-Path $Cache "$($tool.nome)-$($tool.versao)-$($tool.arquivo)"
+    if (-not (Test-Path $toolZip)) {
+        Invoke-WebRequest -Uri $tool.url -OutFile $toolZip -UseBasicParsing
+    }
+    $toolHash = (Get-FileHash -Algorithm SHA256 $toolZip).Hash.ToLowerInvariant()
+    if ($toolHash -ne $tool.sha256) {
+        Remove-Item $toolZip -Force
+        throw "SHA-256 do $($tool.arquivo) não confere: $toolHash (esperado $($tool.sha256))"
+    }
+    $tmpExtract = Join-Path $Cache "extrair-$($tool.nome)-$($tool.arch)"
+    if (Test-Path $tmpExtract) { Remove-Item $tmpExtract -Recurse -Force }
+    Expand-Archive -Path $toolZip -DestinationPath $tmpExtract -Force
+    $alvo = Join-Path $androidDir $tool.extrair
+    if (Test-Path $alvo) { Remove-Item $alvo -Recurse -Force }
+    Move-Item (Join-Path $tmpExtract $tool.subpasta) $alvo
+    Remove-Item $tmpExtract -Recurse -Force
+    # Atalhos de terminal do zip não servem dentro do app.
+    Get-ChildItem $alvo -Include '*.bat', '*.vbs' -Recurse | Remove-Item -Force
+    # Origem conferida: o verify-windows compara com o manifesto.
+    @{ nome = $tool.nome; versao = $tool.versao; arch = $tool.arch; sha256 = $tool.sha256 } |
+        ConvertTo-Json | Set-Content -Path (Join-Path $alvo 'origem.json') -Encoding utf8
+}
+
 Step 'Motor, guias e scripts'
 $src = Join-Path $Out 'engine\src'
 New-Item -ItemType Directory -Force -Path $src | Out-Null

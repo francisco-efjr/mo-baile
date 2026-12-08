@@ -84,6 +84,7 @@ public sealed class EngineLocatorTests
         Assert.AreEqual("1", launch.Environment["PYTHONUTF8"]);
         // go-ios do pacote (ADR 0010): o motor acha o ios.exe por esta pasta.
         Assert.AreEqual(Path.Combine(App, "tools", "ios"), launch.Environment["MOBAILE_TOOLS_DIR"]);
+        Assert.AreEqual(Path.Combine(App, "tools", "android"), launch.Environment["MOBAILE_ANDROID_TOOLS_DIR"]);
         // O servidor adb que o motor sobe herda a pasta de trabalho e fica no
         // ar depois do app: com a pasta do app, ela ficava presa.
         Assert.AreEqual(EngineLocator.DataDirectory, launch.WorkingDirectory);
