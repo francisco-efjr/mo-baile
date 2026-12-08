@@ -20,7 +20,7 @@
 
         <StackPanel Spacing="4">
             <TextBlock Text="Analytics" Style="{StaticResource MbPageTitle}" />
-            <TextBlock Text="Escuta os eventos do Firebase Analytics do aparelho escolhido, ao vivo, pelo logcat."
+            <TextBlock Text="Escuta os eventos do Firebase Analytics do aparelho escolhido, ao vivo: pelo logcat no Android, pelo log do aparelho no iPhone por cabo."
                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 

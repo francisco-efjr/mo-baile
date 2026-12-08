@@ -1,4 +1,5 @@
-# Instala o Mo baile num PC com Windows 10 ou 11: interface Tkinter e Android.
+# Instala o Mo baile num PC com Windows 10 ou 11: interface Tkinter, Android e
+# iPhone por cabo.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\setup\instalar-windows.ps1 [alvo ...]
 #
@@ -6,13 +7,18 @@
 #   python     Python 3.12 (winget) e o Python do Mo baile, com o motor e a interface
 #   android    Android Platform Tools (adb), pelo winget
 #   scrcpy     espelho Android a 60 quadros, pelo winget (opcional)
-#   tudo       python, android e scrcpy (o padrão, sem alvo)
+#   apple-mobile-device  suporte a iPhone da Apple (Apple Mobile Device Service),
+#              pelo winget; o Windows pede administrador uma vez (opcional)
+#   ios-device pymobiledevice3 no Python do Mo baile: Analytics e Rede do
+#              iPhone por cabo (opcional; o app empacotado já o traz)
+#   ios        iPhone por cabo: apple-mobile-device e ios-device juntos
+#   tudo       python, android, scrcpy e ios (o padrão, sem alvo)
 #   verificar  só mostra o que está pronto e o que falta
 #
 # Rode de dentro da pasta do código-fonte (git clone ou o zip "Source code" da
-# página de Releases). O app nativo é SwiftUI e só existe para macOS; no Windows
-# a interface é a Tkinter (apps/tk-legacy), congelada (ADR 0005), e só o
-# Android funciona: o iOS precisa de um Mac. Veja docs/INSTALACAO.md.
+# página de Releases). O iPhone por cabo funciona no Windows com os alvos
+# apple-mobile-device e ios-device (ADR 0010); o simulador iOS só existe no
+# Mac. Veja docs/INSTALACAO.md.
 #
 # Precisa de internet só agora. Depois, tudo roda nesta máquina, offline.
 # NÃO TESTADO EM WINDOWS de verdade até a 4.0.0: veja as pendências em
@@ -98,6 +104,24 @@ function Alvo-Scrcpy {
     Reler-Path
 }
 
+function Alvo-AppleMobileDevice {
+    Titulo 'Suporte a iPhone da Apple (Apple Mobile Device Service)'
+    $servico = Get-Service -Name 'Apple Mobile Device Service' -ErrorAction SilentlyContinue
+    if ($servico) { Write-Host "  Já instalado: serviço $($servico.Status)."; return }
+    Garantir-Winget
+    # O pacote instala um serviço do Windows: o próprio winget pede a
+    # permissão de administrador (UAC) uma vez.
+    Rodar 'winget' @('install', '--id', 'Apple.AppleMobileDeviceSupport', '-e', '--accept-source-agreements', '--accept-package-agreements')
+    Write-Host '  Conecte o iPhone pelo cabo, desbloqueie e toque em "Confiar".'
+}
+
+function Alvo-IosDevice {
+    Titulo 'pymobiledevice3 (iPhone por cabo)'
+    if (-not (Test-Path $PythonDoApp)) { throw 'O Python do Mo baile ainda não foi criado: rode antes o alvo python.' }
+    # Mesma versão do Python embutido (tools/windows/requirements-embed.txt).
+    Rodar $PythonDoApp @('-m', 'pip', 'install', '--quiet', 'pymobiledevice3==11.72.0')
+}
+
 function Alvo-Verificar {
     Titulo 'O que está pronto'
     if (-not (Test-Path $PythonDoApp)) { Write-Host '  O Python do Mo baile ainda não foi criado (alvo python).'; return }
@@ -111,7 +135,10 @@ foreach ($alvo in $Alvos) {
         'python' { Alvo-Python }
         'android' { Alvo-Android }
         'scrcpy' { Alvo-Scrcpy }
-        'tudo' { Alvo-Python; Alvo-Android; Alvo-Scrcpy }
+        'apple-mobile-device' { Alvo-AppleMobileDevice }
+        'ios-device' { Alvo-IosDevice }
+        'ios' { Alvo-AppleMobileDevice; Alvo-IosDevice }
+        'tudo' { Alvo-Python; Alvo-Android; Alvo-Scrcpy; Alvo-AppleMobileDevice; Alvo-IosDevice }
         'verificar' { }
         default { throw "Alvo desconhecido: $alvo" }
     }

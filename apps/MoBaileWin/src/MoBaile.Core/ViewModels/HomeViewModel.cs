@@ -66,15 +66,23 @@ public sealed class HomeViewModel : PageViewModel
 
     public string? WhatsNewTitle => Summary?.WhatsNew is { } n ? $"Novidades da {n.Version}" : null;
 
-    /// <summary>O Windows não tem iOS: alvos iOS não aparecem aqui (ADR 0009).</summary>
+    /// <summary>
+    /// Componentes que só existem no Mac (o simulador iOS vem com o Xcode). No
+    /// Windows o iOS é o iPhone físico por cabo (ADR 0010): o resto aparece.
+    /// </summary>
+    public static readonly IReadOnlySet<string> MacOnlyComponents = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "xcode" };
+
+    /// <summary>No Windows só o simulador iOS fica de fora; o iPhone por cabo aparece.</summary>
     public static bool IsSupportedOnWindows(HomeTarget target) =>
-        !string.Equals(target?.Platform, "ios", StringComparison.OrdinalIgnoreCase);
+        target is not null
+        && !(string.Equals(target.Platform, "ios", StringComparison.OrdinalIgnoreCase)
+             && string.Equals(target.Kind, "simulator", StringComparison.OrdinalIgnoreCase));
 
     public Task RefreshAsync() => GuardAsync(async () =>
     {
         var summary = await Session.CallAsync<HomeSummary>("home.summary").ConfigureAwait(true);
         Replace(Targets, summary.Targets.Where(IsSupportedOnWindows));
-        Replace(Pending, summary.Environment.Pending.Where(p => p.Blocks.Count == 0 || p.Blocks.Any(b => b.Platform != "ios")));
+        Replace(Pending, summary.Environment.Pending.Where(p => !MacOnlyComponents.Contains(p.Id)));
         Replace(Recent, summary.Recent);
         Replace(WhatsNew, summary.WhatsNew?.Items ?? []);
         Summary = summary;

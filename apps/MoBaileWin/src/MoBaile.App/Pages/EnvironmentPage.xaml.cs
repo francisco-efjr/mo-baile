@@ -56,9 +56,17 @@ public sealed partial class EnvironmentPage : Page
         return Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush ? brush : null;
     }
 
-    private void Copy_Click(object sender, RoutedEventArgs e)
+    public static Visibility InstallVisibility(string state, string? install) =>
+        state != "ok" && !string.IsNullOrEmpty(install) ? Visibility.Visible : Visibility.Collapsed;
+
+    private void Copy_Click(object sender, RoutedEventArgs e) => CopyText(ViewModel.InstallCommand);
+
+    private void CopyComponent_Click(object sender, RoutedEventArgs e) =>
+        CopyText(ViewModel.InstallCommandFor((sender as FrameworkElement)?.Tag as string));
+
+    private static void CopyText(string? command)
     {
-        if (ViewModel.InstallCommand is { } command)
+        if (command is not null)
         {
             var package = new DataPackage();
             package.SetText(command);

@@ -25,6 +25,8 @@ public sealed partial class MirrorPage : Page
 
     public MirrorViewModel ViewModel { get; private set; } = null!;
 
+    public static bool HasText(string? text) => !string.IsNullOrEmpty(text);
+
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         ViewModel = ((AppViewModels)e.Parameter).Mirror;

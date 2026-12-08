@@ -7,15 +7,17 @@ estão no [ADR 0009](adr/0009-app-windows-winui.md).
 
 | Área | No Windows |
 |---|---|
-| Início | Aparelhos, pendências do ambiente, recentes e novidades |
-| Espelho e hierarquia | Espelho do Android ao vivo, toque e digitação no aparelho, inspeção de elemento e lista filtrável |
-| Analytics | Escuta ao vivo do Firebase Analytics pelo logcat |
+| Início | Aparelhos (Android e iPhone por cabo), pendências do ambiente, recentes e novidades |
+| Espelho e hierarquia | Espelho ao vivo, toque e digitação no aparelho, inspeção de elemento e lista filtrável. No iPhone, **Ligar espelho** primeiro confere o WebDriverAgent e, se ele não estiver de pé, liga (pode levar minutos, com o andamento à vista e **Cancelar**); o erro do motor aparece como veio, e um aviso mostra quantos dias faltam para a assinatura do WDA vencer |
+| Analytics | Escuta ao vivo do Firebase Analytics: logcat no Android, log do aparelho no iPhone por cabo |
+| Rede do iPhone | Só aparece com um iPhone escolhido. **Capturar** e **Parar**, filtro opcional pelo nome do processo do app; a cada 2 s, conexões (destino, porta, tipo, processo, bytes enviados e recebidos, pacotes, última vez vista) e nomes de DNS. Mostra destino, nome e tamanho do tráfego; o conteúdo HTTPS fica cifrado |
 | Relatório | Spec + log (arquivo ou escuta) → auditoria → HTML, Markdown, TSV e board |
-| Ambiente | O que está instalado, o próximo passo e o comando do `instalar-windows.ps1` |
+| Ambiente | O que está instalado, o próximo passo e o comando do `instalar-windows.ps1` para cada item (inclusive o serviço da Apple) |
 | Ajuda | Os mesmos guias de `docs/ajuda`, com os atalhos do Windows |
 
-Ainda não estão no Windows: **iOS**, que depende do Xcode, e **Rede HTTP,
-Page Objects, Flows e Execução**, que entram nas próximas rodadas.
+Ainda não estão no Windows: o **simulador iOS**, que depende do Xcode e só
+existe no Mac (o iPhone físico por cabo funciona), e **Rede HTTP, Page
+Objects, Flows e Execução**, que entram nas próximas rodadas.
 
 ## Requisitos
 
@@ -25,8 +27,15 @@ Page Objects, Flows e Execução**, que entram nas próximas rodadas.
   - **adb**: `winget install Google.PlatformTools`;
   - **scrcpy** (opcional): `winget install Genymobile.scrcpy`;
   - o driver USB do fabricante, para aparelho físico.
+- Para iPhone (por cabo, de graça):
+  - o **suporte a iPhone da Apple** (Apple Mobile Device Service), que o
+    Mo baile não distribui: instale pelo botão da tela Ambiente ou com
+    `instalar-windows.ps1 ios` (veja abaixo).
 
-Não precisa instalar Python nem .NET: os dois vão dentro do pacote.
+Não precisa instalar Python nem .NET: os dois vão dentro do pacote. O pacote
+também já traz o que o iPhone precisa e é de graça: o **pymobiledevice3**
+(no Python embutido), o **go-ios** e o **WebDriverAgent** pré-compilado, sem
+assinatura (em `tools\ios`). Licenças em `THIRD_PARTY_NOTICES.md`.
 
 ## Instalar
 
@@ -42,6 +51,47 @@ Não precisa instalar Python nem .NET: os dois vão dentro do pacote.
    `%LOCALAPPDATA%\Programs\Mo baile`, e abra `MoBaile.exe`.
 4. O app não é assinado. Na primeira abertura, o SmartScreen pode avisar. Use
    **Mais informações › Executar assim mesmo**.
+
+## iPhone por cabo
+
+O simulador iOS só existe no Mac. No Windows, o iPhone físico funciona pelo
+cabo, sem Mac e sem custo:
+
+1. **Serviço da Apple.** Na tela **Ambiente**, no item *Suporte a iPhone da
+   Apple*, use **Copiar comando de instalação** e rode no PowerShell. É o
+   mesmo que:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "tools\setup\instalar-windows.ps1" ios
+   ```
+
+   O alvo `ios` roda `winget install --id Apple.AppleMobileDeviceSupport -e`
+   (pula se o serviço já existe; o Windows pede administrador uma vez) e, num
+   clone do código, instala o pymobiledevice3 no Python do Mo baile. O iTunes
+   também traz o serviço.
+2. **Confiar.** Conecte o iPhone pelo cabo, desbloqueie e toque em
+   **Confiar** neste computador.
+3. **Analytics e Rede** já funcionam aqui (escolha o iPhone no Início e use
+   as telas **Analytics** e **Rede do iPhone**): não precisam de Modo de
+   desenvolvedor nem de administrador.
+4. **Espelho e toque** precisam do WebDriverAgent no iPhone:
+   - ligue o **Modo de desenvolvedor** em *Ajustes › Privacidade e Segurança*
+     (o iPhone reinicia);
+   - assine o `tools\ios\WebDriverAgentRunner-Runner.zip` com o seu **Apple
+     ID grátis** (por exemplo, no Sideloadly) e instale no iPhone;
+   - em *Ajustes › Geral › VPN e Gerenciamento de Dispositivo*, confie no seu
+     Apple ID.
+
+   A assinatura com Apple ID grátis **vence em 7 dias**: depois disso, assine
+   e instale de novo. O Mo baile avisa antes de vencer.
+
+   Depois disso, **Ligar espelho** na tela Espelho liga o WebDriverAgent
+   sozinho (a primeira vez pode levar minutos).
+
+No pacote **arm64**, o pymobiledevice3 vai sem `lzfse` e `pylzss` (não há
+wheel para ARM64), então montar a imagem de desenvolvedor e lançar o
+WebDriverAgent por ele não funcionam; Analytics e Rede funcionam. O x64 vai
+completo.
 
 ## Onde ficam as coisas
 
@@ -96,7 +146,10 @@ O empacotamento roda os testes, publica o app, baixa o Python embutido
 
 - a versão do app é a do `VERSION`;
 - o motor embutido é idêntico ao `engine/src`;
-- o Python embutido responde ao `engine.hello`.
+- o go-ios e o WebDriverAgent em `tools\ios` batem com o SHA-256 de
+  `tools/windows/ios-tools.json`;
+- o Python embutido responde ao `engine.hello` e roda o pymobiledevice3 na
+  versão fixada.
 
 **Regra do motor:** nada de API de um sistema só. Use `mobaile.compat`, e veja
 os testes em `engine/tests/unit/test_compat.py`.

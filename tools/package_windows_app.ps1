@@ -10,12 +10,17 @@
     2. dotnet publish do app, self-contained (.NET e Windows App SDK dentro).
     3. Python embutido oficial (python.org), conferido pelo SHA-256 fixo
        abaixo, com o sys.path fechado no ._pth.
-    4. Pillow e requests nas versões de tools/windows/requirements-embed.txt.
-    5. Motor (engine/src/mobaile), CHANGELOG, LICENSE, guias e o
-       instalar-windows.ps1.
-    6. tools/windows/verify_windows_app.py: versão, motor idêntico e
-       handshake. Sem o OK dele, nada de zip.
-    7. dist/MoBaile-<versão>-windows-<arq>.zip e o .sha256.
+    4. Pacotes do motor e o pymobiledevice3 (iPhone por cabo), nas versões
+       fixas de tools/windows/requirements-embed.txt.
+    5. Ferramentas do iPhone (go-ios e o WebDriverAgent pré-compilado), de
+       tools/windows/ios-tools.json, cada uma conferida pelo SHA-256, em
+       tools\ios. O serviço da Apple não vai junto: o usuário instala pelo
+       winget (botão do Ambiente ou instalar-windows.ps1 ios).
+    6. Motor (engine/src/mobaile), CHANGELOG, LICENSE, THIRD_PARTY_NOTICES,
+       guias e o instalar-windows.ps1.
+    7. tools/windows/verify_windows_app.py: versão, motor idêntico,
+       ferramentas do iPhone e handshake. Sem o OK dele, nada de zip.
+    8. dist/MoBaile-<versão>-windows-<arq>.zip e o .sha256.
 
   Rode no Windows, na raiz do repositório:
 
@@ -92,14 +97,51 @@ Expand-Archive -Path $zipPath -DestinationPath $pyDir -Force
 # PYTHONPATH nem site-packages do usuário (o app também passa -s).
 $tag = ($PythonVersion -split '\.')[0..1] -join ''
 $pth = Join-Path $pyDir "python$tag._pth"
-@("python$tag.zip", '.', 'Lib\site-packages', '..\src') | Set-Content -Path $pth -Encoding ascii
+# win32 e win32\lib são os módulos do pywin32 (o pymobiledevice3 usa no
+# Windows), que o pywin32.pth poria no sys.path se o ._pth deixasse o site rodar.
+@("python$tag.zip", '.', 'Lib\site-packages', 'Lib\site-packages\win32', 'Lib\site-packages\win32\lib', '..\src') |
+    Set-Content -Path $pth -Encoding ascii
 
-Step 'Pacotes do motor (Pillow, requests)'
+Step 'Pacotes do motor e pymobiledevice3'
 $site = Join-Path $pyDir 'Lib\site-packages'
 New-Item -ItemType Directory -Force -Path $site | Out-Null
-Run python @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-compile',
+$requirements = Join-Path $Root 'tools\windows\requirements-embed.txt'
+$pipExtra = @()
+if ($Arch -eq 'arm64') {
+    # lzfse e pylzss não publicam wheel win_arm64. O arquivo é um freeze
+    # completo, então --no-deps instala o resto exatamente como fixado.
+    $requirements = Join-Path $Cache 'requirements-embed-arm64.txt'
+    Get-Content (Join-Path $Root 'tools\windows\requirements-embed.txt') -Encoding utf8 |
+        Where-Object { $_ -notmatch '^(lzfse|pylzss)==' } | Set-Content -Path $requirements -Encoding utf8
+    $pipExtra = @('--no-deps')
+}
+Run python (@('-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--no-compile',
     '--only-binary=:all:', '--platform', $PipPlatform, '--python-version', $tag, '--implementation', 'cp',
-    '--target', $site, '-r', (Join-Path $Root 'tools\windows\requirements-embed.txt'))
+    '--target', $site, '-r', $requirements) + $pipExtra)
+# As DLLs do pywin32 (pywintypes, pythoncom) ao lado do python.exe: o ._pth
+# não deixa o pywin32_bootstrap rodar, e sem ele o Windows só as acha ali.
+Copy-Item (Join-Path $site 'pywin32_system32\*.dll') $pyDir
+
+Step 'Ferramentas do iPhone (tools\windows\ios-tools.json)'
+$iosManifest = Get-Content (Join-Path $Root 'tools\windows\ios-tools.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$iosDir = Join-Path $Out $iosManifest.destino
+New-Item -ItemType Directory -Force -Path $iosDir | Out-Null
+foreach ($tool in $iosManifest.ferramentas) {
+    $toolZip = Join-Path $Cache "$($tool.nome)-$($tool.versao)-$($tool.arquivo)"
+    if (-not (Test-Path $toolZip)) {
+        Invoke-WebRequest -Uri $tool.url -OutFile $toolZip -UseBasicParsing
+    }
+    $toolHash = (Get-FileHash -Algorithm SHA256 $toolZip).Hash.ToLowerInvariant()
+    if ($toolHash -ne $tool.sha256) {
+        Remove-Item $toolZip -Force
+        throw "SHA-256 do $($tool.arquivo) não confere: $toolHash (esperado $($tool.sha256))"
+    }
+    if ($tool.extrair) {
+        Expand-Archive -Path $toolZip -DestinationPath (Join-Path $iosDir $tool.extrair) -Force
+    } else {
+        Copy-Item $toolZip (Join-Path $iosDir $tool.arquivo)
+    }
+}
 
 Step 'Motor, guias e scripts'
 $src = Join-Path $Out 'engine\src'
@@ -109,6 +151,7 @@ Get-ChildItem -Path $src -Recurse -Directory -Filter '__pycache__' | Remove-Item
 # home.summary lê as novidades do CHANGELOG ao lado do motor (parents[4] do home.py).
 Copy-Item (Join-Path $Root 'CHANGELOG.md') $Out
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $Out 'LICENSE.txt')
+Copy-Item (Join-Path $Root 'THIRD_PARTY_NOTICES.md') $Out
 New-Item -ItemType Directory -Force -Path (Join-Path $Out 'tools\setup') | Out-Null
 Copy-Item (Join-Path $Root 'tools\setup\instalar-windows.ps1') (Join-Path $Out 'tools\setup')
 

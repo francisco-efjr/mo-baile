@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 from mobaile.adapters.adb import ADBBridge
 from mobaile.adapters.ios_wda import IOSBridge
+from mobaile.adapters.ios_wda_launcher import is_physical_udid
 from mobaile.domain.errors import InvalidInputError, ToolNotFoundError
 from mobaile.security import validate_coordinate, validate_device_id, validate_keycode
 
@@ -199,9 +200,14 @@ class IOSFlowDevice:
         })
 
     def launch_app(self, app_id: str) -> bool:
+        if is_physical_udid(self.udid):
+            # iPhone fisico nao tem simctl: o proprio WDA abre e fecha o app.
+            return self._wda("/wda/apps/launch", {"bundleId": validate_app_id(app_id)})
         return self._simctl("launch", self.udid, validate_app_id(app_id))
 
     def stop_app(self, app_id: str) -> bool:
+        if is_physical_udid(self.udid):
+            return self._wda("/wda/apps/terminate", {"bundleId": validate_app_id(app_id)})
         return self._simctl("terminate", self.udid, validate_app_id(app_id))
 
     def clear_state(self, app_id: str) -> bool:

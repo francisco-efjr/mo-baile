@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from mobaile import __version__
-from mobaile.services.setup import ANDROID, IOS, MOTOR, PAGE_OBJECTS, SetupService
+from mobaile.services.setup import ANALYTICS, ANDROID, IOS, MOTOR, NETWORK, PAGE_OBJECTS, SetupService
 
 logger = logging.getLogger(__name__)
 
@@ -58,16 +58,23 @@ BLOCKS: dict[str, list[tuple[str, str]]] = {
     "adb": [("*", ANDROID)],
     "xcode": [("*", IOS)],
     "appium": [(PAGE_OBJECTS, IOS)],
+    # Windows (ADR 0010): sem o serviço da Apple o Windows não vê o iPhone;
+    # sem o pymobiledevice3 não há Analytics nem Rede por cabo.
+    "apple_mobile_device": [("*", IOS)],
+    "pymobiledevice3": [(ANALYTICS, IOS), (NETWORK, IOS)],
 }
 
 # Alvo do instalador (`tools/setup/instalar-mac.sh`) de cada plataforma na
 # Primeira vez. O Xcode vem da App Store; o resto do iOS é o Appium.
 PLATFORM_INSTALL = {ANDROID: "android", IOS: "appium"}
+# No Windows o iOS começa pelo serviço da Apple (`instalar-windows.ps1`).
+PLATFORM_INSTALL_WINDOWS = {ANDROID: "android", IOS: "apple-mobile-device"}
 
 # Nome curto de cada componente nos chips da Primeira vez ("adb encontrado").
 SHORT_NAMES = {
     "adb": "adb", "emulator": "emulador", "scrcpy": "scrcpy", "uiautomator2": "UiAutomator2",
     "xcode": "Xcode", "appium": "Appium",
+    "apple_mobile_device": "serviço da Apple", "pymobiledevice3": "pymobiledevice3",
 }
 
 
@@ -268,15 +275,30 @@ class HomeService:
 
     @staticmethod
     def _usable(comps: dict[str, dict[str, Any]], system: str) -> dict[str, bool]:
-        """Plataforma utilizável: pelo menos o espelho funciona nela."""
-        return {
-            ANDROID: comps.get("adb", {}).get("state") == "ok",
-            IOS: system == "macos" and comps.get("xcode", {}).get("state") == "ok",
-        }
+        """Plataforma utilizável: no Mac, pelo menos o espelho funciona nela.
+
+        No Windows o iOS é o iPhone por cabo: utilizável quando o serviço da
+        Apple e o pymobiledevice3 estão prontos (Analytics e Rede funcionam;
+        espelho e toque dependem ainda do WebDriverAgent).
+        """
+        def ok(id_: str) -> bool:
+            return comps.get(id_, {}).get("state") == "ok"
+
+        if system == "macos":
+            ios = ok("xcode")
+        elif system == "windows":
+            ios = ok("apple_mobile_device") and ok("pymobiledevice3")
+        else:
+            ios = False
+        return {ANDROID: ok("adb"), IOS: ios}
 
     @staticmethod
     def _capabilities(platform: str, comps: dict[str, dict[str, Any]], usable: dict[str, bool]) -> dict[str, bool]:
         espelho = usable[platform]
+        if platform == IOS and "apple_mobile_device" in comps:
+            # iPhone por cabo no Windows: espelho e toque vêm do WebDriverAgent.
+            espelho = espelho and comps.get("wda", {}).get("state") == "ok"
+            return {"mirror": espelho, "tap": espelho, "record": espelho}
         toque = espelho and (platform == ANDROID or comps.get("appium", {}).get("state") == "ok")
         return {"mirror": espelho, "tap": toque, "record": toque}
 
@@ -333,6 +355,19 @@ class HomeService:
                 vistos.add(s["name"])
                 alvos.append(alvo(s["udid"], s["name"], IOS, "simulator", bool(s.get("booted"))))
 
+        if usable[IOS] and system == "windows":
+            # Os mesmos iPhones que o seletor de aparelhos usa (pymobiledevice3,
+            # num processo filho). Bloqueado ou sem confiança fica de fora.
+            listar = getattr(self.ios, "list_physical_devices", None)
+            try:
+                fisicos = listar() if listar is not None else []
+            except Exception as exc:  # serviço da Apple instável não derruba a tela
+                logger.info("Listagem de iPhones por cabo falhou: %s", exc)
+                fisicos = []
+            for d in fisicos:
+                if d.get("udid") and not d.get("problem"):
+                    alvos.append(alvo(d["udid"], d.get("name") or d["udid"], IOS, "physical", True))
+
         alvos.sort(key=lambda a: (not a["connected"], not a["running"], a["kind"] != "physical"))
         return alvos[:MAX_TARGETS]
 
@@ -344,7 +379,7 @@ class HomeService:
         for g in result["groups"]:
             if g["id"] not in (ANDROID, IOS):
                 continue
-            if g["id"] == IOS and system != "macos":
+            if g["id"] == IOS and system not in ("macos", "windows"):
                 continue
             prontos = sorted((c for c in g["components"] if c["state"] == "ok"), key=lambda c: not c["required"])
             achados = [f"{SHORT_NAMES.get(c['id'], c['label'])} encontrado" for c in prontos]
@@ -354,7 +389,7 @@ class HomeService:
                 "ready": usable[g["id"]] and not faltam,
                 "found": achados[:2],
                 "missing": faltam,
-                "install": PLATFORM_INSTALL[g["id"]],
+                "install": (PLATFORM_INSTALL_WINDOWS if system == "windows" else PLATFORM_INSTALL)[g["id"]],
                 "link": next((c["link"] for c in g["components"] if c["state"] != "ok" and c["required"]
                               and not c["install"] and c["link"]), None),
             })

@@ -48,7 +48,7 @@ public sealed class ViewModelTests
     }
 
     [TestMethod]
-    public async Task Inicio_esconde_alvos_ios_no_windows()
+    public async Task Inicio_esconde_so_o_simulador_ios_no_windows()
     {
         var (engine, session) = await ConnectAsync((m, _) => m == "home.summary" ? Fixture("home.summary") : new { });
         await using (engine)
@@ -57,10 +57,25 @@ public sealed class ViewModelTests
             await home.RefreshAsync();
             Assert.IsFalse(home.HasError, home.Error);
             Assert.IsNotNull(home.Summary);
-            Assert.IsTrue(home.Targets.All(t => t.Platform != "ios"));
+            // A fixture é do Mac: os alvos iOS dela são simuladores, que só existem lá.
+            Assert.IsTrue(home.Targets.All(t => !(t.Platform == "ios" && t.Kind == "simulator")));
+            Assert.IsNotEmpty(home.Targets);
+            // Pendência do iOS que não é do Xcode aparece (ADR 0010).
+            CollectionAssert.Contains(home.Pending.Select(p => p.Id).ToList(), "appium");
             Assert.IsNotEmpty(home.Recent);
             StringAssert.Contains(home.EnvironmentLine, "itens obrigatórios", StringComparison.Ordinal);
         }
+    }
+
+    [TestMethod]
+    public void Inicio_mostra_o_iphone_por_cabo_no_windows()
+    {
+        Assert.IsTrue(HomeViewModel.IsSupportedOnWindows(new HomeTarget { Platform = "ios", Kind = "physical", Id = "00008110-X" }));
+        Assert.IsTrue(HomeViewModel.IsSupportedOnWindows(new HomeTarget { Platform = "android", Kind = "physical" }));
+        Assert.IsFalse(HomeViewModel.IsSupportedOnWindows(new HomeTarget { Platform = "ios", Kind = "simulator" }));
+        Assert.IsTrue(HomeViewModel.MacOnlyComponents.Contains("xcode"));
+        Assert.IsFalse(HomeViewModel.MacOnlyComponents.Contains("apple_mobile_device"));
+        Assert.IsFalse(HomeViewModel.MacOnlyComponents.Contains("pymobiledevice3"));
     }
 
     [TestMethod]
@@ -183,16 +198,45 @@ public sealed class ViewModelTests
     }
 
     [TestMethod]
-    public async Task Ambiente_sem_ios_e_com_o_comando_do_powershell()
+    public async Task Ambiente_com_ios_sem_o_xcode_e_com_o_comando_do_powershell()
     {
         var (engine, session) = await ConnectAsync((m, _) => m == "setup.check" ? Fixture("setup.check") : new { });
         await using (engine)
         {
             var ambiente = new EnvironmentViewModel(session) { InstallerScriptPath = "C:\\Mo baile\\tools\\setup\\instalar-windows.ps1" };
             await ambiente.RefreshAsync();
-            Assert.IsTrue(ambiente.Groups.All(g => g.Id != "ios"));
+            var ios = ambiente.Groups.SingleOrDefault(g => g.Id == "ios");
+            Assert.IsNotNull(ios, "o grupo iOS aparece no Windows (iPhone por cabo, ADR 0010)");
+            Assert.IsTrue(ambiente.Groups.SelectMany(g => g.Components).All(c => c.Id != "xcode"), "o Xcode é só do Mac");
             StringAssert.StartsWith(ambiente.InstallCommand, "powershell -ExecutionPolicy Bypass -File \"C:\\Mo baile", StringComparison.Ordinal);
             StringAssert.Contains(ambiente.NextStepLine, "Próximo passo", StringComparison.Ordinal);
         }
+    }
+
+    [TestMethod]
+    public void Ambiente_monta_o_comando_de_qualquer_chave_de_instalacao()
+    {
+        var ambiente = new EnvironmentViewModel(new EngineSession(new FakeConnector(new FakeEngine((_, _) => new { })), InlineDispatcher.Instance))
+        {
+            InstallerScriptPath = "C:\\Mo baile\\tools\\setup\\instalar-windows.ps1",
+        };
+        Assert.AreEqual(
+            "powershell -ExecutionPolicy Bypass -File \"C:\\Mo baile\\tools\\setup\\instalar-windows.ps1\" apple-mobile-device",
+            ambiente.InstallCommandFor("apple-mobile-device"));
+        StringAssert.EndsWith(ambiente.InstallCommandFor("ios-device"), " ios-device", StringComparison.Ordinal);
+        Assert.IsNull(ambiente.InstallCommandFor(null));
+        Assert.IsNull(ambiente.InstallCommandFor(" "));
+    }
+
+    [TestMethod]
+    public void Ambiente_tira_grupo_que_so_tinha_o_xcode()
+    {
+        var grupos = EnvironmentViewModel.ForWindows(
+        [
+            new SetupGroup { Id = "ios", Components = [new SetupComponent { Id = "xcode" }] },
+            new SetupGroup { Id = "android", Components = [new SetupComponent { Id = "adb" }] },
+        ]).ToList();
+        Assert.HasCount(1, grupos);
+        Assert.AreEqual("android", grupos[0].Id);
     }
 }

@@ -124,7 +124,17 @@ class DeviceWatcher:
     def _list_targets(self, platform: str) -> list[tuple[str, str]]:
         """`(id, rotulo)` dos alvos prontos de `platform`."""
         if platform == Platform.IOS.value:
-            return list(self.ios.list_booted_simulators())
+            # Simulador primeiro: no Mac com simulador ligado, o eleito continua
+            # o mesmo de antes. O iPhone por cabo entra depois (e e o unico alvo
+            # possivel no Windows). Aparelho bloqueado ou sem confianca fica de
+            # fora: toda operacao nele falharia sem explicacao.
+            alvos = list(self.ios.list_booted_simulators())
+            listar_fisicos = getattr(self.ios, "list_physical_devices", None)
+            if listar_fisicos is not None:
+                for device in listar_fisicos():
+                    if device.get("udid") and not device.get("problem"):
+                        alvos.append((device["udid"], device.get("name") or device["udid"]))
+            return alvos
         if platform == Platform.ANDROID.value:
             # Alvo em `unauthorized` ou `offline` nao serve: selecionar um
             # desses faria toda operacao seguinte falhar sem explicacao.

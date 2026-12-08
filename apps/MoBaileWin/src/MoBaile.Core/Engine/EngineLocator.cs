@@ -63,6 +63,9 @@ public sealed class EngineLocator
             // que o motor sobe continua no ar depois que o app fecha e herda
             // essa pasta. Com a pasta do app, ela ficava presa e não dava para
             // atualizar nem apagar o Mo baile enquanto o adb rodasse.
+            // tools\ios: go-ios e o WebDriverAgent que vão no pacote
+            // (tools/windows/ios-tools.json); o motor procura o ios.exe ali.
+            environment["MOBAILE_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "ios");
             return new EngineLaunch(bundledPython, ["-X", "utf8", "-s", "-m", "mobaile.rpc"], environment, DataDirectory, Bundled: true);
         }
 

@@ -4,9 +4,11 @@ import logging
 import re
 import shutil
 import subprocess
+import time
 
 from PIL import Image
 
+from mobaile.adapters.ios_wda_launcher import is_physical_udid
 from mobaile.config import settings
 from mobaile.domain.errors import InvalidInputError, ToolNotFoundError
 from mobaile.security import validate_device_id
@@ -99,7 +101,13 @@ class IOSBridge:
 
     def take_screenshot(self, device_udid: str = "booted", fmt: str = "png") -> Image.Image | None:
         """Print do simulador. `fmt="jpeg"` so no espelho (PERF-3, K3): decodifica
-        em ~4 ms contra ~16 ms do PNG; o inspetor continua em PNG."""
+        em ~4 ms contra ~16 ms do PNG; o inspetor continua em PNG.
+
+        iPhone fisico nao tem `simctl`: o print vem do proprio WDA
+        (`GET /screenshot`, PNG em base64), em pixels nativos como o do simulador.
+        """
+        if is_physical_udid(device_udid):
+            return self.wda_screenshot()
         try:
             cmd = ["xcrun", "simctl", "io", device_udid, "screenshot"]
             if fmt == "jpeg":
@@ -113,6 +121,64 @@ class IOSBridge:
         except Exception:
             pass
         return None
+
+    def wda_screenshot(self) -> Image.Image | None:
+        """Print pelo WDA, que serve para simulador e aparelho."""
+        import base64
+
+        import requests
+
+        try:
+            res = requests.get(f"{self.wda_url}/screenshot", timeout=10)
+            if res.status_code != 200:
+                return None
+            valor = res.json().get("value")
+            if not isinstance(valor, str) or not valor:
+                return None
+            img = Image.open(io.BytesIO(base64.b64decode(valor))).convert("RGB")
+            img.load()
+            return img
+        except Exception:
+            return None
+
+    def window_size(self) -> tuple[int, int] | None:
+        """Tamanho da tela em pontos, o espaco de coordenadas do toque no WDA."""
+        import requests
+
+        try:
+            res = requests.get(f"{self.wda_url}/window/size", timeout=4)
+            valor = res.json().get("value") or {}
+            largura, altura = int(valor.get("width", 0)), int(valor.get("height", 0))
+        except Exception:
+            return None
+        return (largura, altura) if largura > 0 and altura > 0 else None
+
+    # Aparelho por cabo: listar abre um processo filho do pymobiledevice3, que
+    # leva perto de um segundo. O vigia pergunta a cada poucos segundos.
+    PHYSICAL_TTL_S = 5.0
+
+    def list_physical_devices(self, *, max_age: float | None = None) -> list[dict]:
+        """iPhones/iPads conectados por cabo (lista vazia sem pymobiledevice3).
+
+        Reusa `ios_device_log.list_devices`, que roda no processo filho. Falha
+        vira lista vazia com log: o vigia nao pode cair porque o usbmuxd sumiu.
+        """
+        from mobaile.adapters import ios_device_log
+
+        idade = self.PHYSICAL_TTL_S if max_age is None else max_age
+        cache = getattr(self, "_physical_cache", None)
+        agora = time.monotonic()
+        if cache is not None and agora - cache[0] < idade:
+            return list(cache[1])
+        if not ios_device_log.is_available():
+            return []
+        try:
+            devices = ios_device_log.list_devices()
+        except Exception as exc:
+            logger.info("Nao consegui listar iPhones por cabo: %s", exc)
+            devices = []
+        self._physical_cache = (agora, list(devices))
+        return list(devices)
 
     def get_ui_hierarchy(self) -> str | None:
         import requests

@@ -103,6 +103,9 @@ METHODS: dict[str, dict[str, Any]] = {
     "emulators.boot": _spec(LANE_ENVIRONMENT, 120, progress=True),
     "wda.start": _spec(LANE_ENVIRONMENT, 600, progress=True),
     "wda.status": _spec(LANE_QUERY),
+    # iPhone fisico (ADR 0010): encerra runner e repasses. Fila rapida para
+    # tambem interromper um `wda.start` em andamento na fila de ambiente.
+    "wda.stop": _spec(),
     # Gravacao de tela. Fica em `services`, e nao em `environment`: um
     # `recording.stop` atras de um `wda.start` de minutos estouraria o prazo e
     # deixaria o `screenrecord` gravando.
@@ -146,6 +149,12 @@ METHODS: dict[str, dict[str, Any]] = {
     # Lista os iPhones (ate 15 s) e espera o log comecar (ate 20 s).
     "netlog.start": _spec(LANE_SERVICES, 45),
     "netlog.stop": _spec(LANE_SERVICES, 60),
+    # Rede do iPhone por cabo (pcapd): lista iPhones (ate 15 s) e espera o
+    # servico abrir (ate 20 s); o `stop` escala interromper/terminar/matar
+    # (ate uns 8 s). `summary` le o resumo ja montado na thread de leitura.
+    "ios_pcap.start": _spec(LANE_SERVICES, 45),
+    "ios_pcap.stop": _spec(LANE_SERVICES, 60),
+    "ios_pcap.summary": _spec(LANE_SERVICES),
     "analytics.start": _spec(LANE_SERVICES, 20),
     "analytics.stop": _spec(LANE_SERVICES, 60),
     "analytics.events": _spec(LANE_SERVICES),

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Confere o pacote do Mo baile para Windows, como o `make verify-native` no Mac.
 
-Prova três coisas, e só então imprime OK:
+Prova cinco coisas, e só então imprime OK:
 
 1. a versão do app (MoBaile.exe) é a do VERSION;
 2. o motor embutido (`engine/src/mobaile`) é idêntico ao `engine/src/mobaile`
    do repositório, arquivo por arquivo (sem `__pycache__`);
-3. o Python embutido sobe esse motor e responde ao `engine.hello` com a
-   versão certa, sem enxergar o PYTHONPATH de quem roda.
+3. as ferramentas do iPhone de `tools/windows/ios-tools.json` (go-ios e o
+   WebDriverAgent) estão em `tools/ios` com o SHA-256 fixado;
+4. o Python embutido sobe esse motor e responde ao `engine.hello` com a
+   versão certa, sem enxergar o PYTHONPATH de quem roda;
+5. o mesmo Python roda `-m pymobiledevice3 version` na versão fixada em
+   `requirements-embed.txt` (prova o pywin32 no ._pth e as DLLs dele).
 
     python tools/windows/verify_windows_app.py dist/MoBaile-3.29.0-windows-x64
 
@@ -47,6 +51,47 @@ def exe_version(exe: Path) -> str | None:
         capture_output=True, text=True, timeout=60, check=False,
     )
     return proc.stdout.strip().split("+")[0] or None
+
+
+def ios_tools(pacote: Path) -> int:
+    """Confere cada arquivo do manifesto pelo SHA-256. Devolve quantos."""
+    manifesto = json.loads((ROOT / "tools" / "windows" / "ios-tools.json").read_text(encoding="utf-8"))
+    destino = pacote / Path(manifesto["destino"].replace("\\", "/"))
+    total = 0
+    for ferramenta in manifesto["ferramentas"]:
+        for relativo, esperado in ferramenta["conferir"].items():
+            arquivo = destino / relativo
+            if not arquivo.is_file():
+                raise SystemExit(f"FALHA: {ferramenta['nome']}: {arquivo} não existe")
+            recebido = hashlib.sha256(arquivo.read_bytes()).hexdigest()
+            if recebido != esperado:
+                raise SystemExit(f"FALHA: {ferramenta['nome']}: SHA-256 de {relativo} é {recebido}, esperado {esperado}")
+            total += 1
+    return total
+
+
+def pymobiledevice3_pin() -> str:
+    for linha in (ROOT / "tools" / "windows" / "requirements-embed.txt").read_text(encoding="utf-8").splitlines():
+        if linha.startswith("pymobiledevice3=="):
+            return linha.split("==", 1)[1].split(";")[0].strip()
+    raise SystemExit("FALHA: pymobiledevice3 não está fixado em tools/windows/requirements-embed.txt")
+
+
+def pymobiledevice3(python: Path) -> str:
+    """O pymobiledevice3 importa e responde pelo Python embutido, isolado."""
+    esperado = pymobiledevice3_pin()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env["PYTHONPATH"] = str(ROOT / "nao-pode-ser-usado")
+    proc = subprocess.run(
+        [str(python), "-X", "utf8", "-s", "-m", "pymobiledevice3", "version"],
+        capture_output=True, text=True, encoding="utf-8", timeout=180, env=env, check=False,
+        cwd=python.parent,
+    )
+    recebida = proc.stdout.strip().splitlines()[-1].strip() if proc.stdout.strip() else ""
+    if proc.returncode != 0 or recebida != esperado:
+        raise SystemExit(f"FALHA: pymobiledevice3 no Python embutido: saída {recebida!r}, esperado {esperado}."
+                         f"\nstderr:\n{proc.stderr[-2000:]}")
+    return recebida
 
 
 def handshake(python: Path, versao: str) -> str:
@@ -98,17 +143,22 @@ def main(argv: list[str]) -> int:
         diferentes = sorted(set(embutido.items()) ^ set(repositorio.items()))[:10]
         raise SystemExit(f"FALHA: motor embutido difere do engine/src: {diferentes}")
 
+    ferramentas = ios_tools(pacote)
+
     python = pacote / "engine" / "python" / "python.exe"
     if not python.is_file():
         raise SystemExit(f"FALHA: {python} não existe")
     if os.name == "nt" and pular_handshake:
-        print(f"OK parcial {versao}: app e motor idêntico ({len(embutido)} arquivos); "
-              "handshake pulado (Python de outra arquitetura)")
+        print(f"OK parcial {versao}: app, motor idêntico ({len(embutido)} arquivos) e {ferramentas} ferramentas "
+              "do iPhone conferidas; handshake e pymobiledevice3 pulados (Python de outra arquitetura)")
     elif os.name == "nt":
         handshake(python, versao)
-        print(f"OK Mo baile {versao} para Windows: app, motor idêntico ({len(embutido)} arquivos) e handshake do Python embutido")
+        pmd3 = pymobiledevice3(python)
+        print(f"OK Mo baile {versao} para Windows: app, motor idêntico ({len(embutido)} arquivos), "
+              f"{ferramentas} ferramentas do iPhone conferidas, handshake e pymobiledevice3 {pmd3} no Python embutido")
     else:
-        print(f"OK parcial {versao}: motor idêntico ({len(embutido)} arquivos); app e handshake só no Windows")
+        print(f"OK parcial {versao}: motor idêntico ({len(embutido)} arquivos) e {ferramentas} ferramentas do iPhone; "
+              "app, handshake e pymobiledevice3 só no Windows")
     return 0
 
 

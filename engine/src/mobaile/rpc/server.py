@@ -50,7 +50,10 @@ from mobaile.adapters.android_okhttp_log import AndroidDebugNetworkCapture
 from mobaile.adapters.appium import AppiumBridge
 from mobaile.adapters.flow_devices import AndroidFlowDevice, IOSFlowDevice
 from mobaile.adapters.ios_cfnetwork import IOSDebugNetworkCapture, raw_log_path
+from mobaile.adapters.ios_pcap import IOSPcapCapture
 from mobaile.adapters.ios_wda import IOSBridge
+from mobaile.adapters.ios_wda_launcher import STATE_FILE as WDA_STATE_FILE
+from mobaile.adapters.ios_wda_launcher import WDALauncher, is_physical_udid, valid_bundle_id
 from mobaile.adapters.mjpeg import MJPEGReader
 from mobaile.adapters.proxy import MobileNetworkProxy
 from mobaile.adapters.scrcpy import ScrcpyManager
@@ -246,6 +249,8 @@ class EngineServer:
         self.android_netlog = AndroidDebugNetworkCapture(
             adb_path=lambda: self.adb.adb_path, emit=self.proxy.emit_event, next_id=self.proxy.get_next_event_id,
         )
+        # Pacotes do iPhone por cabo (pcapd): conexoes viram `proxy.event` com protocol "pcap".
+        self.ios_pcap = IOSPcapCapture(emit=self.proxy.emit_event, next_id=self.proxy.get_next_event_id)
         self.recorder = ScreenRecorder(self.adb, self.ios)
         self.analytics = FirebaseAnalyticsListener(adb_bridge=self.adb, queue_events=False)
         # Uma vez so: registrar a cada analytics.start duplicava cada evento
@@ -253,6 +258,9 @@ class EngineServer:
         self.analytics.add_event_callback(lambda event: self.notify("analytics.event", event.to_dict()))
         self.codegen = CodeGenerator()
         self.appium = AppiumBridge()
+        # WDA ja instalado num iPhone fisico, sem Mac (ADR 0010). O registro da
+        # validade da assinatura mora no diretorio de dados, lido a cada uso.
+        self.wda_launcher = WDALauncher(state_path=lambda: data_dir() / WDA_STATE_FILE)
         self.diagnostics = DiagnosticsService(adb=self.adb, ios=self.ios, appium=self.appium)
         self.setup = SetupService(adb=self.adb, appium=self.appium, scrcpy=self.scrcpy)
         # Lê `self.setup` a cada chamada: o gerador de fixtures troca o serviço.
@@ -354,6 +362,7 @@ class EngineServer:
             "emulators.boot": self.emulators_boot,
             "wda.start": self.wda_start,
             "wda.status": self.wda_status,
+            "wda.stop": self.wda_stop,
             "recording.start": self.recording_start,
             "recording.stop": self.recording_stop,
             "recording.status": self.recording_status,
@@ -381,6 +390,9 @@ class EngineServer:
             "proxy.diagnose": self.proxy_diagnose,
             "netlog.start": self.netlog_start,
             "netlog.stop": self.netlog_stop,
+            "ios_pcap.start": self.ios_pcap_start,
+            "ios_pcap.stop": self.ios_pcap_stop,
+            "ios_pcap.summary": self.ios_pcap_summary,
             "analytics.start": self.analytics_start,
             "analytics.stop": self.analytics_stop,
             "analytics.events": self.analytics_events,
@@ -683,9 +695,18 @@ class EngineServer:
         platform_raw = str(params.get("platform", self.platform.value)).lower()
         if platform_raw == "ios":
             devices = [
-                {"id": udid, "name": name, "platform": "ios", "state": "device", "ready": True}
+                {"id": udid, "name": name, "platform": "ios", "state": "device", "ready": True, "kind": "simulator"}
                 for udid, name in self.ios.list_booted_simulators()
             ]
+            # iPhone por cabo (no Windows, o unico alvo iOS). Bloqueado ou sem
+            # confianca aparece com `ready: false` e o motivo em `problem`.
+            for device in self.ios.list_physical_devices(max_age=0):
+                item = {"id": device.get("udid", ""), "name": device.get("name") or device.get("udid", ""),
+                        "platform": "ios", "state": "device", "ready": not device.get("problem"),
+                        "kind": "physical", "ios_version": device.get("ios_version", "")}
+                if device.get("problem"):
+                    item["problem"] = device["problem"]
+                devices.append(item)
         else:
             devices = [device.to_dict() for device in self.adb.list_devices_typed()]
         return {"devices": devices}
@@ -867,13 +888,44 @@ class EngineServer:
         return self.recorder.status()
 
     def wda_status(self, _params: dict[str, Any]) -> dict[str, Any]:
-        return {
+        sessao = self._sessao()
+        fisico = sessao.platform is Platform.IOS and is_physical_udid(sessao.device_id)
+        payload = {
             "wda_running": self.ios.is_wda_running(),
             "appium_installed": self.appium.is_installed,
             "appium_running": self.appium.is_running(),
             "appium_url": self.appium.base_url,
             "wda_url": self.appium.wda_url,
         }
+        # iPhone fisico: estado do lancador e dias que restam da assinatura
+        # (`signature_days_left`, nulo quando nao se sabe).
+        payload.update(self.wda_launcher.status(sessao.device_id if fisico else None))
+        return payload
+
+    def wda_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
+        """Derruba o WDA lancado num iPhone fisico (runner e repasses). Idempotente.
+
+        Na fila rapida de proposito: tambem interrompe um `wda.start` em
+        andamento, que esta na fila de ambiente.
+        """
+        return self.wda_launcher.stop()
+
+    def _iphones_prontos(self) -> list[dict[str, Any]]:
+        return [d for d in self.ios.list_physical_devices(max_age=0) if d.get("udid") and not d.get("problem")]
+
+    def _wda_start_device(self, udid: str, params: dict[str, Any]) -> dict[str, Any]:
+        """iPhone fisico: lanca o WDA ja instalado (assinado pelo dono), sem Appium."""
+        self._check_cancelled()
+        bundle = params.get("bundle_id")
+        if bundle is not None and not valid_bundle_id(bundle):
+            raise InvalidInputError(f"bundle_id invalido: {bundle!r}")
+        return self.wda_launcher.start(
+            udid,
+            bundle_id=bundle,
+            enable_developer_mode=bool(params.get("enable_developer_mode", False)),
+            progress=self._progress,
+            cancelled=self._cancelled,
+        )
 
     def wda_start(self, params: dict[str, Any]) -> dict[str, Any]:
         """Sobe o WebDriverAgent pedindo ao Appium.
@@ -885,11 +937,25 @@ class EngineServer:
         udid = params.get("udid")
         if not udid:
             self._progress("Procurando o simulador ligado")
-            ligados = [s for s in self.ios.list_all_simulators() if s["booted"]]
-            if not ligados:
-                raise EngineError("Nenhum simulador ligado. Abra um simulador antes de iniciar o WDA.")
-            udid = ligados[0]["udid"]
+            try:
+                ligados = [s for s in self.ios.list_all_simulators() if s["booted"]]
+            except ToolNotFoundError:
+                ligados = []  # sem Xcode (Windows): so o iPhone por cabo serve
+            if ligados:
+                udid = ligados[0]["udid"]
+            else:
+                fisicos = self._iphones_prontos()
+                if not fisicos:
+                    raise EngineError(
+                        "Nenhum simulador ligado nem iPhone conectado por cabo. Abra um simulador "
+                        "ou conecte e desbloqueie o iPhone antes de iniciar o WDA."
+                    )
+                udid = fisicos[0]["udid"]
         self._recusar_se_projeto_rodando(str(udid))
+        if is_physical_udid(str(udid)):
+            # iPhone fisico (sempre o caso no Windows, onde nao ha simulador):
+            # o WDA ja instalado e lancado direto, sem Appium nem Xcode.
+            return self._wda_start_device(validate_device_id(str(udid)), params)
 
         # Ultimo ponto barato para desistir: dali em diante o Appium pode
         # passar minutos compilando o WDA.
@@ -1627,6 +1693,40 @@ class EngineServer:
         self.android_netlog.stop()
         return {"running": self.ios_netlog.is_running() or self.android_netlog.is_running()}
 
+    # ---- ios_pcap: rede do iPhone por cabo pelo pcapd (adapters/ios_pcap.py)
+
+    def ios_pcap_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Captura de pacotes do iPhone. `udid` opcional (primeiro confiado); `process` filtra o resumo."""
+        params = params if isinstance(params, dict) else {}
+        process = params.get("process")
+        if process is not None and (not isinstance(process, str) or len(process) > 64):
+            raise InvalidInputError("`process` precisa ser o nome ou o PID do processo (ate 64 caracteres).")
+        udid = params.get("udid")
+        if udid:
+            udid = validate_device_id(udid)
+        else:
+            if not ios_device_log.is_available():
+                raise DeviceNotFoundError("Para capturar a rede do iPhone, instale o pymobiledevice3.",
+                                          detail=ios_device_log.INSTALL_HINT)
+            devices = ios_device_log.list_devices()
+            if not devices:
+                raise DeviceNotFoundError("Nenhum iPhone conectado por cabo.")
+            usable = [d for d in devices if not d.get("problem")]
+            if not usable:
+                raise DeviceNotReadyError(devices[0]["problem"])
+            udid = usable[0]["udid"]
+        self._ensure_proxy_notify()
+        return self.ios_pcap.start(udid, process=process or None)
+
+    def ios_pcap_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return self.ios_pcap.stop()
+
+    def ios_pcap_summary(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        bruto = params.get("limit")
+        limit = validate_integer(500 if bruto is None else bruto, "limit", minimum=1, maximum=5000)
+        return self.ios_pcap.summary(limit=limit)
+
     def proxy_events(self, params: dict[str, Any]) -> dict[str, Any]:
         limit = validate_integer(params.get("limit") or 200, "limit", minimum=1, maximum=1_000_000)
         events = self.proxy.events_history[-limit:]
@@ -1649,7 +1749,9 @@ class EngineServer:
         """
         sessao = self._sessao()
         agora = time.time()
-        eventos = self.proxy.events_history
+        # Conexoes do pcap do iPhone (`ios_pcap`) dividem o historico, mas nao
+        # passaram pelo proxy: nao contam como tunel nem como trafego dele.
+        eventos = [e for e in self.proxy.events_history if e.protocol != "pcap"]
         running = self.proxy.is_running()
         android = sessao.platform is Platform.ANDROID
         netlog_running = bool(self.android_netlog.is_running() or self.ios_netlog.is_running())
@@ -1764,7 +1866,9 @@ class EngineServer:
         if source != "auto":
             return validate_device_id(source)
         if sessao.device_id:
-            return None
+            # Fora do Mac nao ha simulador: o aparelho iOS da sessao e o
+            # iPhone fisico por cabo (ADR 0010).
+            return None if compat.IS_MACOS else validate_device_id(sessao.device_id)
         if not ios_device_log.is_available():
             raise DeviceNotFoundError(
                 "Nenhum simulador ligado. Para escutar um iPhone por cabo, instale o pymobiledevice3.",
@@ -2036,8 +2140,13 @@ class EngineServer:
                 _, _, direita, base = elementos[0].bounds
                 if direita > 0 and base > 0:
                     return int(direita), int(base)
+        # Sem arvore: o WDA diz o tamanho em pontos (`/window/size`), o que
+        # vale igual para simulador e iPhone fisico.
+        tamanho = self.ios.window_size()
+        if tamanho:
+            return tamanho
         raise EngineError(
-            "Nao foi possivel medir a tela do simulador. Carregue a hierarquia antes de "
+            "Nao foi possivel medir a tela do iOS. Carregue a hierarquia antes de "
             "ligar a escuta passiva."
         )
 
@@ -2969,11 +3078,17 @@ class EngineServer:
         self.proxy.stop()
         self.ios_netlog.stop()
         self.android_netlog.stop()
+        self.ios_pcap.stop()
         self.analytics.stop()
         self.scrcpy.stop_mirror()
         # Encerra apenas o servidor Appium que este processo iniciou. Um Appium
         # que ja estava no ar e do usuario, e derruba-lo quebraria a sessao dele.
         self.appium.stop_server()
+        try:
+            # Runner e repasses do iPhone fisico sao filhos deste motor.
+            self.wda_launcher.stop()
+        except Exception:
+            logger.exception("Falha ao encerrar o WDA do iPhone.")
         logger.info("Motor encerrado.")
 
     def request_stop(self) -> None:

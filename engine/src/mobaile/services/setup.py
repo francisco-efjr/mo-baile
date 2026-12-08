@@ -7,8 +7,9 @@ que a tela Início mostra.
 
 Regras:
 
-- Só checagem barata: procurar binário, ler `package.json`, `find_spec`. Nada
-  de subir Node, Xcode ou Appium para perguntar a versão. A tela Início
+- Só checagem barata: procurar binário, ler `package.json`, `find_spec`, e
+  no Windows bater na porta local do usbmuxd da Apple. Nada de subir Node,
+  Xcode, Appium ou o pymobiledevice3 para perguntar a versão. A tela Início
   repete a checagem toda vez que o app volta ao primeiro plano.
 - Nenhum import pesado: Quartz e pymobiledevice3 são procurados com
   `find_spec`, sem carregar (ver `tests/unit/test_import_tardio.py`).
@@ -31,6 +32,7 @@ import json
 import os
 import platform
 import shutil
+import socket
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -62,6 +64,13 @@ REPORT = "report"
 XCODE_APP_STORE = "macappstore://apps.apple.com/app/id497799835"
 ANDROID_STUDIO = "https://developer.android.com/studio"
 WINDOWS_USB_DRIVER = "https://developer.android.com/studio/run/win-usb"
+
+# iPhone por cabo no Windows (ADR 0010). O usbmuxd do Windows é o Apple Mobile
+# Device Service, que vem no "Apple Mobile Device Support" (ou no iTunes) e
+# atende nesta porta. É ele que o pymobiledevice3 procura.
+USBMUXD_WINDOWS = ("127.0.0.1", 27015)
+APPLE_MOBILE_DEVICE_WINGET = "winget install --id Apple.AppleMobileDeviceSupport -e"
+APPLE_MOBILE_DEVICE_EXE = ("Apple", "Mobile Device Support", "AppleMobileDeviceService.exe")
 
 
 def system_name() -> str:
@@ -124,12 +133,26 @@ class Probe:
     python_version: str = ".".join(str(n) for n in sys.version_info[:3])
     python_path: str = sys.executable
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
+    # `(host, porta)` aceita conexão? Só no Windows, para o usbmuxd da Apple.
+    tcp_open: Callable[[str, int], bool] = field(default=None)  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         if self.version_of is None:
             self.version_of = _distribution_version
         if self.read_text is None:
             self.read_text = _read_text
+        if self.tcp_open is None:
+            self.tcp_open = _tcp_open
+
+
+def _tcp_open(host: str, porta: int) -> bool:
+    """Conexão local recusada volta na hora; o prazo curto só cobre o raro
+    firewall que descarta em silêncio."""
+    try:
+        with socket.create_connection((host, porta), timeout=0.3):
+            return True
+    except OSError:
+        return False
 
 
 def _distribution_version(nome: str) -> str | None:
@@ -317,11 +340,75 @@ class SetupService:
             f"{rotulo_appium} · xcuitest {versao_driver}", install="appium",
         )
 
+    def _apple_mobile_device(self) -> Component:
+        """O serviço da Apple que fala com o iPhone pelo cabo no Windows.
+
+        No ar quando a porta do usbmuxd responde (vale também o iTunes da
+        Microsoft Store, que instala em outra pasta). Instalado e parado
+        quando só o executável existe.
+        """
+        rotulo = "Suporte a iPhone da Apple"
+        porque = "iPhone físico por cabo"
+        if self.probe.tcp_open(*USBMUXD_WINDOWS):
+            return Component(
+                "apple_mobile_device", IOS, rotulo, DaemonState.OK,
+                "Apple Mobile Device Service no ar: o Windows enxerga o iPhone pelo cabo.",
+                install="apple-mobile-device",
+            )
+        comuns = self.probe.environ.get("CommonProgramFiles") or r"C:\Program Files\Common Files"
+        if self.probe.is_file(os.path.join(comuns, *APPLE_MOBILE_DEVICE_EXE)):
+            return Component(
+                "apple_mobile_device", IOS, rotulo, DaemonState.WARN,
+                "Instalado, mas o Apple Mobile Device Service está parado. Conecte o iPhone pelo cabo; "
+                "se continuar parado, inicie o serviço em services.msc ou reinicie o Windows.",
+                install="apple-mobile-device", needed_for=porque,
+            )
+        return Component(
+            "apple_mobile_device", IOS, rotulo, DaemonState.ERROR,
+            "Não instalado. Sem o Apple Mobile Device Service o Windows não enxerga o iPhone. "
+            f"Instale pelo winget ({APPLE_MOBILE_DEVICE_WINGET}); o Windows pede permissão de "
+            "administrador uma vez. O iTunes também serve.",
+            install="apple-mobile-device", needed_for=porque,
+        )
+
+    def _pymobiledevice3(self, grupo: str) -> Component:
+        """No Mac é extra (o simulador não precisa). No Windows é o caminho do
+        iOS inteiro, então fica no grupo iOS e é obrigatório (ADR 0010)."""
+        obrigatorio = grupo == IOS
+        if self.probe.find_spec("pymobiledevice3") is not None:
+            return Component(
+                "pymobiledevice3", grupo, "pymobiledevice3", DaemonState.OK,
+                "Analytics e Rede de iPhone físico por cabo.", required=obrigatorio, install="ios-device",
+            )
+        if obrigatorio:
+            return Component(
+                "pymobiledevice3", grupo, "pymobiledevice3", DaemonState.ERROR,
+                "Não instalado. Lê Analytics e Rede do iPhone físico por cabo. O app para Windows já o traz; "
+                "no código-fonte, instale com pip install pymobiledevice3.",
+                install="ios-device", needed_for="iPhone físico por cabo",
+            )
+        return Component(
+            "pymobiledevice3", grupo, "pymobiledevice3", DaemonState.OFF,
+            "Só para Analytics e Rede de iPhone físico por cabo. O simulador não precisa.",
+            required=False, install="ios-device", needed_for="iPhone físico por cabo",
+        )
+
     def _ios(self) -> list[Component]:
+        if self.system == "windows":
+            return [
+                self._apple_mobile_device(),
+                self._pymobiledevice3(IOS),
+                Component(
+                    "xcode", IOS, "Simulador iOS", DaemonState.OFF,
+                    "Só no Mac: o simulador vem com o Xcode. No Windows, o iOS é o iPhone físico por cabo.",
+                    required=False,
+                ),
+            ]
         if self.system != "macos":
             return [Component(
                 "xcode", IOS, "iOS", DaemonState.OFF,
-                "O iOS precisa de um Mac: o simulador e o WebDriverAgent só rodam no macOS.",
+                "O iOS precisa de um Mac ou do Windows: o simulador só roda no macOS, e o iPhone por cabo "
+                "precisa do serviço da Apple, que não existe para Linux.",
                 required=False,
             )]
         return [self._xcode(), self._appium()]
@@ -331,17 +418,7 @@ class SetupService:
     def _extras(self) -> list[Component]:
         itens: list[Component] = []
         if self.system == "macos":
-            if self.probe.find_spec("pymobiledevice3") is not None:
-                itens.append(Component(
-                    "pymobiledevice3", EXTRAS, "pymobiledevice3", DaemonState.OK,
-                    "Analytics e Rede de iPhone físico por cabo.", required=False, install="ios-device",
-                ))
-            else:
-                itens.append(Component(
-                    "pymobiledevice3", EXTRAS, "pymobiledevice3", DaemonState.OFF,
-                    "Só para Analytics e Rede de iPhone físico por cabo. O simulador não precisa.",
-                    required=False, install="ios-device", needed_for="iPhone físico por cabo",
-                ))
+            itens.append(self._pymobiledevice3(EXTRAS))
             if self.probe.find_spec("Quartz") is not None:
                 itens.append(Component(
                     "quartz", EXTRAS, "Escuta passiva de toques", DaemonState.OK,
@@ -391,6 +468,9 @@ class SetupService:
                 linhas.insert(0, {"platform": "ios", "state": ios[0].value, "detail": ios[1]})
             return linhas
 
+        if system == "windows":
+            return SetupService._features_windows(por_id, estado, plataformas)
+
         sem_mac = system != "macos"
         if xcode and appium:
             ios_po = (DaemonState.OK, "pronto")
@@ -426,6 +506,43 @@ class SetupService:
             },
             {
                 # Lê arquivos: spec e log exportado. Não depende de aparelho.
+                "id": REPORT,
+                "platforms": [{"platform": "any", "state": DaemonState.OK.value, "detail": "funciona sem aparelho"}],
+            },
+        ]
+
+    @staticmethod
+    def _features_windows(por_id: dict[str, Component], estado, plataformas) -> list[dict[str, Any]]:
+        """No Windows o iOS é o iPhone físico por cabo (ADR 0010).
+
+        Analytics e Rede pedem o serviço da Apple e o pymobiledevice3. Toque,
+        hierarquia e Page Objects pedem ainda o WebDriverAgent assinado no
+        iPhone, que a linha `wda` diz quando existir.
+        """
+        adb = por_id["adb"].ok
+        apple = "apple_mobile_device" in por_id and por_id["apple_mobile_device"].ok
+        pmd3 = "pymobiledevice3" in por_id and por_id["pymobiledevice3"].ok
+        falta_cabo = "falta o pymobiledevice3" if apple else "falta o suporte a iPhone da Apple"
+        cabo = apple and pmd3
+        wda = por_id.get("wda")
+        if cabo and wda is not None and wda.ok:
+            ios_po = (DaemonState.OK, "iPhone físico com o WebDriverAgent")
+        elif cabo:
+            ios_po = (DaemonState.WARN, "depende do WebDriverAgent assinado")
+        else:
+            ios_po = (DaemonState.ERROR, falta_cabo)
+        android_falta = "falta o adb"
+        return [
+            {"id": PAGE_OBJECTS, "platforms": plataformas(estado(adb, "pronto", android_falta), ios_po)},
+            {"id": NETWORK, "platforms": plataformas(
+                estado(adb, "pronto", android_falta),
+                estado(cabo, "iPhone físico por cabo", falta_cabo, parcial=True),
+            )},
+            {"id": ANALYTICS, "platforms": plataformas(
+                estado(adb, "pronto", android_falta),
+                estado(cabo, "iPhone físico por cabo", falta_cabo),
+            )},
+            {
                 "id": REPORT,
                 "platforms": [{"platform": "any", "state": DaemonState.OK.value, "detail": "funciona sem aparelho"}],
             },

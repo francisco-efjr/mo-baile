@@ -51,6 +51,8 @@ public sealed class AppViewModels(EngineSession session)
 
     public AnalyticsViewModel Analytics { get; } = new(session);
 
+    public IosNetworkViewModel IosNetwork { get; } = new(session);
+
     public ReportViewModel Report { get; } = new(session);
 
     public EnvironmentViewModel Environment { get; } = new(session)

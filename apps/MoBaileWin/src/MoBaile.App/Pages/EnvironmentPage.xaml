@@ -54,6 +54,10 @@
                                                 <StackPanel Grid.Column="1">
                                                     <TextBlock Text="{x:Bind Label}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                                     <TextBlock Text="{x:Bind Detail}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    <!-- Qualquer chave de instalação do motor (apple-mobile-device, ios-device…) vira o comando do instalar-windows.ps1. -->
+                                                    <HyperlinkButton Content="Copiar comando de instalação" Padding="0,4,0,0" Tag="{x:Bind Install}"
+                                                                     Visibility="{x:Bind local:EnvironmentPage.InstallVisibility(State, Install)}"
+                                                                     Click="CopyComponent_Click" />
                                                 </StackPanel>
                                             </Grid>
                                         </Border>

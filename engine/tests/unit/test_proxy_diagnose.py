@@ -99,6 +99,15 @@ class TestDiagnostico(unittest.TestCase):
         self.server.proxy.events_history = [evento(i, tunnel=True) for i in range(4)]
         self.assertEqual(self.codigos(), ["only_tunnels"])
 
+    def test_conexoes_do_pcap_do_iphone_nao_contam_como_tunel_do_proxy(self):
+        pcap = [evento(i, tunnel=True) for i in range(4)]
+        for e in pcap:
+            e.protocol = "pcap"
+        self.server.proxy.events_history = pcap
+        resultado = self.diag()
+        self.assertNotIn("only_tunnels", [c["code"] for c in resultado["causes"]])
+        self.assertEqual((resultado["tunnels_total"], resultado["requests_total"]), (0, 0))
+
     def test_sessao_ios_com_proxy(self):
         self._sessao("ios", "A1B2C3D4-1111-2222-3333-444455556666")
         resultado = self.diag()

@@ -65,8 +65,22 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="Não deu certo"
-                         Message="{x:Bind ViewModel.Error, Mode=OneWay}" IsClosable="False" />
+                <StackPanel Spacing="8">
+                    <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="Não deu certo"
+                             Message="{x:Bind ViewModel.Error, Mode=OneWay}" IsClosable="False" />
+                    <!-- iPhone: o WebDriverAgent sobe antes do espelho (wda.start, pode levar minutos). -->
+                    <InfoBar IsOpen="{x:Bind ViewModel.IsStartingWda, Mode=OneWay}" Severity="Informational"
+                             Title="Ligando o WebDriverAgent" Message="{x:Bind ViewModel.WdaProgress, Mode=OneWay}" IsClosable="False">
+                        <InfoBar.Content>
+                            <ProgressBar IsIndeterminate="True" Margin="0,0,0,8" />
+                        </InfoBar.Content>
+                        <InfoBar.ActionButton>
+                            <Button Content="Cancelar" Command="{x:Bind ViewModel.CancelWdaCommand}" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                    <InfoBar IsOpen="{x:Bind local:MirrorPage.HasText(ViewModel.SignatureNote), Mode=OneWay}" Severity="Warning"
+                             Title="Assinatura" Message="{x:Bind ViewModel.SignatureNote, Mode=OneWay}" IsClosable="True" />
+                </StackPanel>
                 <AutoSuggestBox Grid.Row="1" PlaceholderText="Filtrar elementos (texto, id, classe)" QueryIcon="Find"
                                 Text="{x:Bind ViewModel.Filter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                 AutomationProperties.Name="Filtrar elementos" />

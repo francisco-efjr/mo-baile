@@ -271,5 +271,99 @@ class TestNovidades(Base):
         self.assertIsNone(self.servico(changelog=None).summary()["whats_new"])
 
 
+# --------------------------------------------------------- iPhone no Windows
+
+
+def resultado_windows(apple="ok", pmd3="ok", wda=None):
+    ios = [
+        componente("apple_mobile_device", apple, install="apple-mobile-device", needed_for="iPhone físico por cabo",
+                   label="Suporte a iPhone da Apple"),
+        componente("pymobiledevice3", pmd3, install="ios-device", needed_for="iPhone físico por cabo",
+                   label="pymobiledevice3"),
+        componente("xcode", "off", required=False, label="Simulador iOS"),
+    ]
+    if wda is not None:
+        ios.append(componente("wda", wda, required=False, label="WebDriverAgent"))
+    resultado = resultado_setup(adb="error")
+    resultado["system"] = "windows"
+    resultado["groups"][2]["components"] = ios
+    return resultado
+
+
+class SetupWindows(SetupFalso):
+    system = "windows"
+
+
+class SetupLinux(SetupFalso):
+    system = "linux"
+
+
+class IosComCabo(IosFalso):
+    def __init__(self, fisicos=()):
+        super().__init__()
+        self.fisicos = list(fisicos)
+
+    def list_all_simulators(self):  # no Windows não há simulador: chamar é defeito
+        raise AssertionError("simulador listado no Windows")
+
+    def list_physical_devices(self):
+        return self.fisicos
+
+
+class TestIphoneNoWindows(Base):
+    UDID = "00008020-000000000000001A"
+
+    def servico_windows(self, resultado, fisicos=()):
+        return HomeService(
+            setup=lambda: SetupWindows(resultado), ios=IosComCabo(fisicos), adb=AdbFalso(),
+            recents=self.recentes, changelog=lambda: None, version="3.11.0",
+        )
+
+    def test_servico_e_pymobiledevice3_prontos_tornam_o_ios_utilizavel(self):
+        resumo = self.servico_windows(resultado_windows(), [{"udid": self.UDID, "name": "iPhone de João"}]).summary()
+        self.assertEqual(resumo["state"], DAILY)
+        cartao = next(p for p in resumo["platforms"] if p["platform"] == "ios")
+        self.assertTrue(cartao["ready"])
+        self.assertEqual(cartao["install"], "apple-mobile-device")
+        alvo = next(a for a in resumo["targets"] if a["platform"] == "ios")
+        self.assertEqual((alvo["id"], alvo["name"], alvo["kind"]), (self.UDID, "iPhone de João", "physical"))
+        # Sem o WebDriverAgent não há espelho nem toque; Analytics e Rede, sim.
+        self.assertEqual(alvo["capabilities"], {"mirror": False, "tap": False, "record": False})
+
+    def test_wda_pronto_libera_espelho_e_toque(self):
+        resumo = self.servico_windows(resultado_windows(wda="ok"), [{"udid": self.UDID, "name": "iPhone"}]).summary()
+        alvo = next(a for a in resumo["targets"] if a["platform"] == "ios")
+        self.assertEqual(alvo["capabilities"], {"mirror": True, "tap": True, "record": True})
+
+    def test_iphone_sem_confianca_fica_fora_dos_alvos(self):
+        resumo = self.servico_windows(resultado_windows(), [{"udid": self.UDID, "problem": "Toque em Confiar"}]).summary()
+        self.assertEqual([a for a in resumo["targets"] if a["platform"] == "ios"], [])
+
+    def test_sem_servico_da_apple_bloqueia_o_ios_inteiro(self):
+        resumo = self.servico_windows(resultado_windows(apple="error", pmd3="error")).summary("ios")
+        self.assertEqual(resumo["state"], FIRST_RUN)
+        pendencias = {p["id"]: p for p in resumo["environment"]["pending"]}
+        self.assertEqual(pendencias["apple_mobile_device"]["install"], "apple-mobile-device")
+        self.assertEqual(pendencias["apple_mobile_device"]["blocks"],
+                         [{"area": "*", "platform": "ios", "effect": "iPhone físico por cabo"}])
+        self.assertEqual({b["area"] for b in pendencias["pymobiledevice3"]["blocks"]}, {"analytics", "network"})
+        cartao = next(p for p in resumo["platforms"] if p["platform"] == "ios")
+        self.assertFalse(cartao["ready"])
+        self.assertEqual(cartao["missing"], ["Suporte a iPhone da Apple", "pymobiledevice3"])
+        self.assertEqual(resumo["targets"], [])
+
+    def test_sem_pymobiledevice3_o_ios_nao_e_utilizavel(self):
+        resumo = self.servico_windows(resultado_windows(pmd3="error"), [{"udid": self.UDID}]).summary()
+        self.assertEqual(resumo["state"], FIRST_RUN)
+        self.assertEqual(resumo["targets"], [])
+
+    def test_linux_continua_sem_cartao_de_ios(self):
+        resultado = resultado_setup(adb="ok", xcode="off")
+        resultado["system"] = "linux"
+        resumo = HomeService(setup=lambda: SetupLinux(resultado), ios=IosFalso(), adb=AdbFalso(),
+                             recents=self.recentes, changelog=lambda: None).summary()
+        self.assertEqual([p["platform"] for p in resumo["platforms"]], ["android"])
+
+
 if __name__ == "__main__":
     unittest.main()

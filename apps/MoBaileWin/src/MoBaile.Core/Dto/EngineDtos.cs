@@ -374,3 +374,79 @@ public sealed record ReportExport
     public string Directory { get; init; } = string.Empty;
     public IReadOnlyList<ExportedFile> Files { get; init; } = [];
 }
+
+// ------------------------------------------------------------------ iPhone por cabo (ADR 0010)
+
+/// <summary><c>wda.status</c>: o WDA e, no iPhone físico, o lançador e a assinatura.</summary>
+public sealed record WdaStatus
+{
+    public bool WdaRunning { get; init; }
+    public string? LauncherPhase { get; init; }
+    public string? LauncherError { get; init; }
+    public int? SignatureDaysLeft { get; init; }
+    public bool SignatureWarning { get; init; }
+}
+
+/// <summary><c>wda.start</c> no iPhone físico.</summary>
+public sealed record WdaStarted
+{
+    public string? Udid { get; init; }
+    public string? Message { get; init; }
+    public string? Tool { get; init; }
+    public bool WdaRunning { get; init; }
+    public int? SignatureDaysLeft { get; init; }
+    public bool SignatureWarning { get; init; }
+}
+
+/// <summary>Parâmetros de <c>$/progress</c>.</summary>
+public sealed record ProgressNotice
+{
+    public System.Text.Json.JsonElement Token { get; init; }
+    public string Message { get; init; } = string.Empty;
+    public double? Percent { get; init; }
+}
+
+/// <summary>Uma conexão vista pelo <c>pcapd</c> do iPhone.</summary>
+public sealed record PcapConnection
+{
+    public long Id { get; init; }
+    public string? Transport { get; init; }
+    public string? Kind { get; init; }
+    public string? Host { get; init; }
+    public string? Sni { get; init; }
+    public string? DnsName { get; init; }
+    public string? Ip { get; init; }
+    public int? Port { get; init; }
+    public string? Process { get; init; }
+    public int? Pid { get; init; }
+    public double? FirstSeen { get; init; }
+    public double? LastSeen { get; init; }
+    public long BytesUp { get; init; }
+    public long BytesDown { get; init; }
+    public long Packets { get; init; }
+    public bool Closed { get; init; }
+}
+
+/// <summary>Um nome resolvido por DNS durante a captura.</summary>
+public sealed record PcapDns
+{
+    public string Name { get; init; } = string.Empty;
+    public int Count { get; init; }
+    public IReadOnlyList<string> Answers { get; init; } = [];
+    public string? Process { get; init; }
+    public double? LastSeen { get; init; }
+}
+
+/// <summary>Estado de <c>ios_pcap.start</c>, <c>ios_pcap.stop</c> e <c>ios_pcap.summary</c>.</summary>
+public sealed record PcapState
+{
+    public bool Running { get; init; }
+    public string? DeviceId { get; init; }
+    public string? File { get; init; }
+    public string? ProcessFilter { get; init; }
+    public long Packets { get; init; }
+    public long Bytes { get; init; }
+    public string? Error { get; init; }
+    public IReadOnlyList<PcapConnection> Connections { get; init; } = [];
+    public IReadOnlyList<PcapDns> Dns { get; init; } = [];
+}

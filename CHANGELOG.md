@@ -5,6 +5,63 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.30.0] - 2026-12-08
+
+### Adicionado
+
+- **iPhone físico no Windows, sem Mac e sem custo** ([ADR 0010](docs/adr/0010-ios-no-windows.md)).
+  O iOS deixa de ficar escondido no Windows: com o iPhone no cabo, o Mo baile
+  lê Analytics, rede, toque, árvore e espelho. O simulador continua só no Mac.
+  - **Ambiente e Início:** o grupo iOS do Windows confere o serviço da Apple
+    (Apple Mobile Device Service, porta 27015) e o pymobiledevice3. Faltando o
+    serviço, a tela Ambiente oferece instalá-lo pelo winget
+    (`Apple.AppleMobileDeviceSupport`, uma permissão de administrador). A
+    tela Início mostra o cartão iOS e os iPhones conectados.
+  - **Analytics e logs CFNetwork por cabo no Windows**, com textos de erro que
+    dizem "computador" em vez de "Mac" e saída UTF-8 no processo filho.
+  - **Rede por `pcapd`** (`ios_pcap.start`, `ios_pcap.stop`,
+    `ios_pcap.summary`, Windows e Mac): captura pelo próprio iPhone, sem
+    proxy, certificado nem Modo de desenvolvedor. Vê hosts, DNS, SNI, bytes e
+    tempos por app; o corpo HTTPS não. Leitor pcapng próprio, sem dependência
+    nova. As conexões entram na aba Rede como `proxy.event` com
+    `protocol: "pcap"`, e o `proxy.diagnose` não as conta como túnel.
+  - **WebDriverAgent sem Mac** (`wda.start` com UDID de aparelho, `wda.stop`
+    novo): confere o Modo de desenvolvedor, monta a DDI, sobe o runner que a
+    pessoa assinou com o próprio Apple ID e encaminha as portas 8100 e 9100.
+    Reserva: go-ios. O `wda.status` informa quantos dias faltam para a
+    assinatura vencer (perfil de provisionamento ou estimativa de 7 dias) e
+    avisa a 2 dias do fim.
+  - **`devices.list`** traz o iPhone físico com `kind: "physical"`; print de
+    tela pelo `/screenshot` do WDA e abrir ou fechar app pelo WDA.
+  - O pymobiledevice3 (GPL-3.0) roda só em processo filho; o motor continua
+    MIT.
+- **Pacote do Windows com as pré-condições do iPhone dentro.**
+  - O Python embutido traz o `pymobiledevice3==11.72.0` e as dependências
+    fixadas em `tools/windows/requirements-embed.txt`. O `._pth` ganhou
+    `win32` e `win32\lib`, e as DLLs do pywin32 vão ao lado do `python.exe`.
+  - `tools\ios` traz o `ios.exe` do go-ios 1.3.2 (MIT) e o
+    `WebDriverAgentRunner-Runner.zip` do Appium 16.15.3 (BSD-3-Clause), sem
+    assinatura. Os dois são conferidos por SHA-256 em
+    `tools/windows/ios-tools.json`, no empacotamento e no
+    `verify_windows_app.py`, que também roda o pymobiledevice3 do Python
+    embutido.
+  - `THIRD_PARTY_NOTICES.md` novo. O Apple Mobile Device Support não vai no
+    pacote: vem da Apple pelo winget.
+  - `instalar-windows.ps1` tem os alvos `apple-mobile-device`, `ios-device` e
+    `ios` (os dois juntos), e o `tudo` os inclui.
+  - O zip x64 fica com 219,6 MB (o Python embutido ganhou 170 MB). O maior peso é o ffmpeg
+    do PyAV, que o pymobiledevice3 exige.
+  - No pacote arm64 faltam o `lzfse` e o `pylzss`, que não têm wheel para
+    ARM64. Lá funcionam Analytics e Rede, mas montar a DDI e lançar o WDA não.
+- **App do Windows:** o Início e o Ambiente mostram o iPhone físico e
+  escondem só o que é do simulador e do Xcode. Com um iPhone escolhido,
+  "Ligar espelho" sobe antes o WebDriverAgent, com progresso, Cancelar e o
+  aviso de quantos dias faltam para a assinatura vencer. A tela nova **Rede do
+  iPhone** liga e para a captura pcap, com filtro por app, e mostra as conexões
+  e os nomes DNS a cada 2 s. Cada item do Ambiente ganhou o
+  botão "Copiar comando de instalação". O app passa `MOBAILE_TOOLS_DIR` ao
+  motor, para o lançador do WDA achar o go-ios.
+
 ## [3.29.5] - 2026-12-02
 
 ### Corrigido

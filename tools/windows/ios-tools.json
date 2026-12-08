@@ -1,0 +1,30 @@
+{
+  "_comentario": "Ferramentas de iPhone dentro do pacote do Windows (ADR 0010). Cada arquivo é baixado da release fixa e conferido pelo SHA-256 (o mesmo que o GitHub publica como digest do asset). O empacotamento (tools/package_windows_app.ps1) e o verify_windows_app.py leem este arquivo. Para atualizar: troque url e sha256 juntos e rode o workflow Windows.",
+  "destino": "tools\\ios",
+  "ferramentas": [
+    {
+      "nome": "go-ios",
+      "versao": "1.3.2",
+      "licenca": "MIT",
+      "url": "https://github.com/danielpaulus/go-ios/releases/download/v1.3.2/go-ios-win.zip",
+      "arquivo": "go-ios-win.zip",
+      "sha256": "939c6bcaafed183a92afb9f79cc11b1f935fa6389bfc94d3902e3f52c4dff3fe",
+      "extrair": "go-ios",
+      "conferir": {
+        "go-ios/ios.exe": "c99b04f1d615fa716637efae457d5c554f32259f9d249375de0086e3cc1a1df5"
+      }
+    },
+    {
+      "nome": "WebDriverAgent",
+      "versao": "16.15.3",
+      "licenca": "BSD-3-Clause",
+      "url": "https://github.com/appium/WebDriverAgent/releases/download/v16.15.3/WebDriverAgentRunner-Runner.zip",
+      "arquivo": "WebDriverAgentRunner-Runner.zip",
+      "sha256": "2176793538d902f6b1e61291e9997f68d306541f222ea715d256a7c6ce9d4fc5",
+      "extrair": null,
+      "conferir": {
+        "WebDriverAgentRunner-Runner.zip": "2176793538d902f6b1e61291e9997f68d306541f222ea715d256a7c6ce9d4fc5"
+      }
+    }
+  ]
+}

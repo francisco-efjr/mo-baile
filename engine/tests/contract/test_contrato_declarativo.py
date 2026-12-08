@@ -79,6 +79,7 @@ class TestTabelaDeMetodos(Base):
                                   "diagnostics.check", "setup.check", "home.summary", "analytics.ios_devices"},
             contract.LANE_SERVICES: {"proxy.start", "proxy.stop", "proxy.events", "proxy.clear", "proxy.diagnose",
                                      "netlog.start", "netlog.stop",
+                                     "ios_pcap.start", "ios_pcap.stop", "ios_pcap.summary",
                                      "analytics.start", "analytics.stop", "analytics.events", "analytics.clear",
                                      "flow.run", "flow.stop", "flow.status", "flow.maestro_run",
                                      "recording.start", "recording.stop", "run.start", "run.stop"},

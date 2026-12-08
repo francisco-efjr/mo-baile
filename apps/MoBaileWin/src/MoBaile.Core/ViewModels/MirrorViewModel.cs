@@ -10,7 +10,9 @@ namespace MoBaile.Core.ViewModels;
 public sealed record MirrorFrame(byte[] Image, string Format, int Width, int Height, int SourceWidth, int SourceHeight, string? DeviceId);
 
 /// <summary>
-/// Espelho Android e hierarquia. O quadro chega pela notificação
+/// Espelho e hierarquia (Android e iPhone por cabo). No iPhone, antes do
+/// espelho, o WebDriverAgent precisa estar de pé: <c>wda.status</c> e, se
+/// preciso, <c>wda.start</c> (minutos, com progresso e Cancelar). O quadro chega pela notificação
 /// <c>stream.frame</c> e é decodificado fora da thread da interface; se a tela
 /// ainda desenha o anterior, só o mais novo espera (nunca fila de quadros
 /// velhos). O toque vira coordenada do aparelho pela <see cref="Projection"/>.
@@ -28,6 +30,11 @@ public sealed class MirrorViewModel : PageViewModel
     private string _textToSend = string.Empty;
     private string _filter = string.Empty;
     private long _framesShown;
+    private CancellationTokenSource? _wdaCancel;
+    private string? _wdaProgressToken;
+    private string? _wdaProgress;
+    private bool _isStartingWda;
+    private string? _signatureNote;
 
     public MirrorViewModel(EngineSession session)
         : base(session)
@@ -36,6 +43,7 @@ public sealed class MirrorViewModel : PageViewModel
         StopCommand = new AsyncRelayCommand(StopAsync);
         RefreshHierarchyCommand = new AsyncRelayCommand(RefreshHierarchyAsync);
         SendTextCommand = new AsyncRelayCommand(SendTextAsync, () => !string.IsNullOrEmpty(TextToSend));
+        CancelWdaCommand = new AsyncRelayCommand(CancelWdaAsync, () => IsStartingWda);
         session.NotificationOffUiThread += OnNotificationOffUi;
         session.Notification += n =>
         {
@@ -43,8 +51,56 @@ public sealed class MirrorViewModel : PageViewModel
             {
                 _ = RefreshHierarchyAsync();
             }
+            else if (n.Method == "$/progress" && _wdaProgressToken is { } token)
+            {
+                var progress = EngineJson.Deserialize<ProgressNotice>(n.Params);
+                if (progress.Token.ValueKind == System.Text.Json.JsonValueKind.String && progress.Token.GetString() == token
+                    && !string.IsNullOrWhiteSpace(progress.Message))
+                {
+                    WdaProgress = progress.Message;
+                }
+            }
         };
     }
+
+    /// <summary>Interrompe um <c>wda.start</c> em andamento (o motor para o lançador com <c>wda.stop</c>).</summary>
+    public IAsyncRelayCommand CancelWdaCommand { get; }
+
+    public bool IsStartingWda
+    {
+        get => _isStartingWda;
+        private set
+        {
+            if (SetProperty(ref _isStartingWda, value))
+            {
+                CancelWdaCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>O que o motor está fazendo para subir o WDA no iPhone (texto do <c>$/progress</c>).</summary>
+    public string? WdaProgress
+    {
+        get => _wdaProgress;
+        private set => SetProperty(ref _wdaProgress, value);
+    }
+
+    /// <summary>Aviso não bloqueante de quando a assinatura do WDA vence, ou nulo.</summary>
+    public string? SignatureNote
+    {
+        get => _signatureNote;
+        private set => SetProperty(ref _signatureNote, value);
+    }
+
+    public static bool IsIos(string? platform) => string.Equals(platform, "ios", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Texto do aviso da assinatura, como a tela mostra.</summary>
+    public static string? SignatureText(int? daysLeft, bool warning) => daysLeft switch
+    {
+        { } n => $"A assinatura do WebDriverAgent vence em {n} {(n == 1 ? "dia" : "dias")}. Assine de novo no Sideloadly.",
+        null when warning => "A assinatura do WebDriverAgent vence em breve. Assine de novo no Sideloadly.",
+        _ => null,
+    };
 
     public IAsyncRelayCommand StartCommand { get; }
 
@@ -131,7 +187,12 @@ public sealed class MirrorViewModel : PageViewModel
     {
         if (Session.DeviceId is null)
         {
-            Error = "Escolha um aparelho Android no Início antes de ligar o espelho.";
+            Error = "Escolha um aparelho no Início antes de ligar o espelho.";
+            return;
+        }
+
+        if (IsIos(Session.Platform) && !await EnsureWdaAsync().ConfigureAwait(true))
+        {
             return;
         }
 
@@ -146,6 +207,72 @@ public sealed class MirrorViewModel : PageViewModel
         if (IsStreaming)
         {
             await RefreshHierarchyAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// iPhone: confere o WDA e, se não está de pé, sobe com <c>wda.start</c>.
+    /// O erro do motor aparece como veio (já diz o que fazer).
+    /// </summary>
+    private async Task<bool> EnsureWdaAsync()
+    {
+        var running = false;
+        var ok = await GuardAsync(async () =>
+        {
+            var status = await Session.CallAsync<WdaStatus>("wda.status").ConfigureAwait(true);
+            SignatureNote = SignatureText(status.SignatureDaysLeft, status.SignatureWarning);
+            running = status.WdaRunning;
+        }).ConfigureAwait(true);
+        if (!ok || running)
+        {
+            return ok;
+        }
+
+        using var cancel = new CancellationTokenSource();
+        _wdaCancel = cancel;
+        _wdaProgressToken = $"wda-{Guid.NewGuid():N}";
+        WdaProgress = "Preparando o WebDriverAgent no iPhone. Pode levar alguns minutos…";
+        IsStartingWda = true;
+        try
+        {
+            return await GuardAsync(async () =>
+            {
+                var started = await Session.CallAsync<WdaStarted>(
+                    "wda.start",
+                    new Dictionary<string, object?> { ["udid"] = Session.DeviceId, ["progress_token"] = _wdaProgressToken },
+                    cancel.Token).ConfigureAwait(true);
+                SignatureNote = SignatureText(started.SignatureDaysLeft, started.SignatureWarning) ?? SignatureNote;
+                WdaProgress = started.Message;
+            }).ConfigureAwait(true);
+        }
+        finally
+        {
+            _wdaCancel = null;
+            _wdaProgressToken = null;
+            IsStartingWda = false;
+            if (cancel.IsCancellationRequested)
+            {
+                WdaProgress = "Cancelado. O WebDriverAgent não foi ligado.";
+            }
+        }
+    }
+
+    private async Task CancelWdaAsync()
+    {
+        if (_wdaCancel is not { } cancel)
+        {
+            return;
+        }
+
+        await cancel.CancelAsync().ConfigureAwait(true);
+        try
+        {
+            // Fila rápida: para o lançador mesmo com o wda.start ainda rodando.
+            await Session.CallAsync("wda.stop").ConfigureAwait(true);
+        }
+        catch (EngineException exc)
+        {
+            Error = exc.Message;
         }
     }
 

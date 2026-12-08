@@ -97,10 +97,29 @@ jobs:
         run: python -m pip install -r tools/windows/requirements-embed.txt
       # Empacota e confere (verify_windows_app.py). O arm64 é compilado aqui,
       # mas o handshake do Python arm64 não roda num runner x64: o script só
-      # confere o motor e a versão.
+      # confere o motor, a versão e as ferramentas do iPhone.
+      # iPhone por cabo (ADR 0010): o empacotamento põe o pymobiledevice3 no
+      # Python embutido e baixa o go-ios (go-ios-win.zip, v1.3.2) e o
+      # WebDriverAgent pré-compilado (WebDriverAgentRunner-Runner.zip,
+      # v16.15.3) das releases fixas em tools/windows/ios-tools.json, cada um
+      # conferido pelo SHA-256 dali, para tools\ios. O verify confere os
+      # hashes de novo dentro do pacote. O serviço da Apple não vai junto.
       - name: Empacotar e conferir
         shell: pwsh
         run: ./tools/package_windows_app.ps1 -Arch ${{ matrix.arch }} -SkipTests
+      - name: Ferramentas do iPhone respondem
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Where-Object Name -like 'MoBaile-*-windows-x64' | Select-Object -First 1
+          $manifest = Get-Content tools/windows/ios-tools.json -Raw | ConvertFrom-Json
+          $goios = ($manifest.ferramentas | Where-Object nome -eq 'go-ios').versao
+          $saida = & (Join-Path $dir.FullName 'tools\ios\go-ios\ios.exe') version 2>$null | Select-Object -Last 1
+          if ($saida -notmatch [regex]::Escape("`"$goios`"")) { throw "go-ios não respondeu a versão $goios (saída: $saida)" }
+          $py = Join-Path $dir.FullName 'engine\python\python.exe'
+          & $py -X utf8 -s -m pymobiledevice3 --help | Select-Object -First 5
+          if ($LASTEXITCODE -ne 0) { throw 'pymobiledevice3 --help falhou no Python embutido' }
+          Write-Host "go-ios $goios e pymobiledevice3 de pé no pacote."
       - name: Abrir o app e conferir que a janela sobe
         if: matrix.arch == 'x64'
         shell: pwsh

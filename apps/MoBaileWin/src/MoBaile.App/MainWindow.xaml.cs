@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
         ["home"] = typeof(HomePage),
         ["mirror"] = typeof(MirrorPage),
         ["analytics"] = typeof(AnalyticsPage),
+        ["ios-network"] = typeof(IosNetworkPage),
         ["report"] = typeof(ReportPage),
         ["environment"] = typeof(EnvironmentPage),
         ["help"] = typeof(HelpPage),
@@ -85,6 +86,16 @@ public sealed partial class MainWindow : Window
 
     private void Session_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_session is not null && e.PropertyName == nameof(EngineSession.Platform) && _viewModels is not null)
+        {
+            // Rede do iPhone só faz sentido com um iPhone escolhido.
+            IosNetworkItem.Visibility = _viewModels.IosNetwork.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+            if (!_viewModels.IosNetwork.IsAvailable && ReferenceEquals(Nav.SelectedItem, IosNetworkItem))
+            {
+                NavigateTo("home");
+            }
+        }
+
         if (_session is null || e.PropertyName is not (nameof(EngineSession.Status) or nameof(EngineSession.StatusMessage) or nameof(EngineSession.DeviceId)))
         {
             return;

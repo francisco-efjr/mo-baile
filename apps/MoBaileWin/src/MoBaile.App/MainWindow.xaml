@@ -52,6 +52,10 @@
                 <NavigationViewItem Content="Analytics" Tag="analytics" AccessKey="2">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <!-- Só com um iPhone escolhido (MainWindow liga e desliga pela plataforma da sessão). -->
+                <NavigationViewItem x:Name="IosNetworkItem" Content="Rede do iPhone" Tag="ios-network" AccessKey="R" Visibility="Collapsed">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE968;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Relatório" Tag="report" AccessKey="3">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE9F9;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>

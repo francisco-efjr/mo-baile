@@ -487,7 +487,10 @@ class TestAmbienteEInicializacao(ContractBase):
         resultado = self.ok("wda.status")
         self.assertEqual(
             set(resultado),
-            {"wda_running", "appium_installed", "appium_running", "appium_url", "wda_url"},
+            {"wda_running", "appium_installed", "appium_running", "appium_url", "wda_url",
+             # iPhone fisico sem Mac (ADR 0010): lancador e validade da assinatura.
+             "launcher_phase", "launcher_udid", "launcher_bundle_id", "launcher_tool", "launcher_error",
+             "signature_days_left", "signature_expires_at", "signature_source", "signature_warning"},
         )
 
     def test_wda_sem_simulador_ligado_explica_a_ordem(self):
@@ -602,9 +605,19 @@ class TestAnalyticsIOSFisico(ContractBase):
         self.start.assert_called_once_with(platform="ios", device_id=self.UDID, ios_physical=True)
 
     def test_com_simulador_o_automatico_fica_no_simulador(self):
+        patch("mobaile.compat.IS_MACOS", True).start()
         self.ok("session.select_device", {"platform": "ios", "device_id": "SIM-UDID-1"})
         self.ok("analytics.start")
         self.assertFalse(self.start.call_args.kwargs.get("ios_physical", False))
+        self.listar.assert_not_called()
+
+    def test_no_windows_o_aparelho_da_sessao_e_o_iphone_por_cabo(self):
+        # Fora do Mac nao ha simulador: o UDID da sessao e o iPhone fisico.
+        patch("mobaile.compat.IS_MACOS", False).start()
+        self.ok("session.select_device", {"platform": "ios", "device_id": self.UDID})
+        resultado = self.ok("analytics.start")
+        self.assertEqual(resultado["source"], "ios_device")
+        self.start.assert_called_once_with(platform="ios", device_id=self.UDID, ios_physical=True)
         self.listar.assert_not_called()
 
     def test_origem_explicita_vence_o_simulador(self):
