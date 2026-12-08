@@ -1148,6 +1148,17 @@ class EngineServer:
         codigo gerado e sem pista do motivo.
         """
         if self.platform is Platform.IOS:
+            sessao = self._sessao()
+            if is_physical_udid(sessao.device_id):
+                # iPhone fisico (Windows ou Mac): o WDA sobe pelo "Ligar
+                # espelho"; o erro do lancador ja diz o que falta.
+                erro = self.wda_launcher.status(sessao.device_id).get("launcher_error")
+                if erro:
+                    return f"Hierarquia indisponivel: o WebDriverAgent nao esta rodando. {erro}"
+                return (
+                    "Hierarquia indisponivel: o WebDriverAgent nao esta rodando no iPhone. "
+                    "Clique em 'Ligar espelho' para subi-lo."
+                )
             return (
                 "Hierarquia indisponivel: o WebDriverAgent nao respondeu. "
                 "Use 'Iniciar WebDriverAgent' na tela inicial."

@@ -112,6 +112,18 @@ class TestReservaPeloWebDriver(unittest.TestCase):
         self.server.platform = Platform.IOS
         self.assertIn("WebDriverAgent", self.server._motivo_de_hierarquia_indisponivel())
 
+    def test_iphone_fisico_aponta_para_ligar_espelho_e_nao_para_o_mac(self):
+        """No Windows nao existe 'Iniciar WebDriverAgent'; com iPhone de cabo o
+        texto manda ao 'Ligar espelho' e repete o erro do lancador."""
+        self.server.platform = Platform.IOS
+        self.server.device_id = "00008020-001549180128402E"
+        motivo = self.server._motivo_de_hierarquia_indisponivel()
+        self.assertIn("Ligar espelho", motivo)
+        self.assertNotIn("tela inicial", motivo)
+        with patch.object(self.server.wda_launcher, "status",
+                          return_value={"launcher_error": "Instale o WebDriverAgent assinado."}):
+            self.assertIn("Instale o WebDriverAgent", self.server._motivo_de_hierarquia_indisponivel())
+
 
 class TestLeitorDoFlow(unittest.TestCase):
     """AUT-1: a thread do flow le a arvore sem abrir sessao nem trocar o backend."""

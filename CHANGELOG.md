@@ -5,6 +5,17 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.30.1] - 2026-12-08
+
+### Corrigido
+
+- **Erro de hierarquia no iPhone físico apontava para um botão que só existe
+  no Mac.** Achado no primeiro teste com iPhone real no Windows (iPhone XR,
+  iOS 18.7.12): a mensagem mandava usar "Iniciar WebDriverAgent na tela
+  inicial". Agora, com iPhone de cabo, ela manda clicar em "Ligar espelho" e
+  repete o erro do lançador do WDA quando houver um (por exemplo, WDA não
+  instalado no iPhone).
+
 ## [3.30.0] - 2026-12-08
 
 ### Adicionado
