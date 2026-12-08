@@ -3,7 +3,7 @@
     "jsonrpc": "2.0",
     "id": 1,
     "result": {
-      "version": "3.30.3",
+      "version": "3.31.0",
       "platform": "android",
       "device_id": null,
       "adb_path": "adb",
@@ -112,7 +112,7 @@
     "id": 1,
     "result": {
       "protocol_version": 2,
-      "engine_version": "3.30.3",
+      "engine_version": "3.31.0",
       "capabilities": [
         "cancel",
         "progress",

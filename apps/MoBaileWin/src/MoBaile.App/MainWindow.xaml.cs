@@ -21,6 +21,7 @@ public sealed partial class MainWindow : Window
     private static readonly Dictionary<string, Type> Pages = new()
     {
         ["home"] = typeof(HomePage),
+        ["screen"] = typeof(ScreenPage),
         ["mirror"] = typeof(MirrorPage),
         ["analytics"] = typeof(AnalyticsPage),
         ["ios-network"] = typeof(IosNetworkPage),
@@ -161,6 +162,7 @@ public sealed partial class MainWindow : Window
         if (args.DidPresenterChange && sender.Presenter is OverlappedPresenter p && _viewModels is not null)
         {
             _ = _viewModels.Mirror.SetVisibleAsync(p.State != OverlappedPresenterState.Minimized);
+            _ = _viewModels.Screen.SetVisibleAsync(p.State != OverlappedPresenterState.Minimized);
         }
     }
 

@@ -230,6 +230,7 @@ METHODS: dict[str, dict[str, Any]] = {
 NOTIFICATIONS: tuple[str, ...] = (
     "stream.frame",
     "stream.settled",
+    "stream.error",
     "proxy.event",
     "analytics.event",
     "device.changed",

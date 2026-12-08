@@ -460,3 +460,10 @@ public sealed record PcapState
     public IReadOnlyList<PcapConnection> Connections { get; init; } = [];
     public IReadOnlyList<PcapDns> Dns { get; init; } = [];
 }
+
+/// <summary><c>stream.error</c>: o stream do aparelho falhou; <c>message</c> já vem em português.</summary>
+public sealed record StreamErrorNotice
+{
+    public string? DeviceId { get; init; }
+    public string Message { get; init; } = string.Empty;
+}

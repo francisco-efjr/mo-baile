@@ -45,8 +45,8 @@ public sealed partial class MirrorPage : Page
     {
         ViewModel.FrameReady -= OnFrameReady;
         ViewModel.PropertyChanged -= OnViewModelChanged;
-        // Fora da tela, o motor não precisa capturar.
-        _ = ViewModel.SetVisibleAsync(false);
+        // Fora da tela, o stream para: a Tela do aparelho liga o dela, sem disputa.
+        _ = ViewModel.OnHiddenAsync();
         base.OnNavigatedFrom(e);
     }
 

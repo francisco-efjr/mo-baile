@@ -282,6 +282,9 @@ public sealed class MirrorViewModel : PageViewModel
         IsStreaming = false;
     });
 
+    /// <summary>Saiu da tela do Espelho: para o stream, para a Tela do aparelho poder ligar o dela.</summary>
+    public Task OnHiddenAsync() => IsStreaming ? StopAsync() : Task.CompletedTask;
+
     /// <summary>A janela foi minimizada ou ficou coberta: o motor para de capturar.</summary>
     public Task SetVisibleAsync(bool visible) => !IsStreaming
         ? Task.CompletedTask
@@ -374,7 +377,8 @@ public sealed class MirrorViewModel : PageViewModel
 
     private void OnNotificationOffUi(EngineNotification notification)
     {
-        if (notification.Method != "stream.frame")
+        // Quadro do stream da Tela do aparelho não é deste espelho.
+        if (notification.Method != "stream.frame" || !IsStreaming)
         {
             return;
         }

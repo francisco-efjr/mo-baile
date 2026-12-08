@@ -51,6 +51,7 @@ from mobaile.adapters.appium import AppiumBridge
 from mobaile.adapters.flow_devices import AndroidFlowDevice, IOSFlowDevice
 from mobaile.adapters.ios_cfnetwork import IOSDebugNetworkCapture, raw_log_path
 from mobaile.adapters.ios_pcap import IOSPcapCapture
+from mobaile.adapters.ios_screen import IOSScreenCapture
 from mobaile.adapters.ios_wda import IOSBridge
 from mobaile.adapters.ios_wda_launcher import STATE_FILE as WDA_STATE_FILE
 from mobaile.adapters.ios_wda_launcher import WDALauncher, is_physical_udid, valid_bundle_id
@@ -331,6 +332,8 @@ class EngineServer:
         self._watch_interval_explicit = False
         # Leitor do MJPEG do WDA, so enquanto o espelho iOS estiver ligado.
         self._mjpeg: MJPEGReader | None = None
+        # Tela do iPhone fisico sem WDA (3.31.0): imagens do Instruments.
+        self._ios_screen: IOSScreenCapture | None = None
         self._watcher: DeviceWatcher | None = None
         self._flow_thread = None
         self._flow_running = False
@@ -1242,6 +1245,9 @@ class EngineServer:
         """
         if sessao.platform is not Platform.IOS:
             return None
+        if is_physical_udid(sessao.device_id) and not self.ios.is_wda_running():
+            # iPhone de cabo sem WDA: a tela vem do Instruments (IOSScreenCapture).
+            return None
         largura = None
         try:
             largura = self.ios.take_screenshot(sessao.device_id).size[0]
@@ -1277,12 +1283,28 @@ class EngineServer:
         # Retrato da sessao usado na ultima captura. Captura e emissao rodam em
         # sequencia na mesma thread do espelho, entao uma variavel basta.
         retrato: list[_Sessao] = []
-        self._mjpeg = self._start_mjpeg_if_available(self._require_session(), max_width, quality)
+        sessao_inicial = self._require_session()
+        self._mjpeg = self._start_mjpeg_if_available(sessao_inicial, max_width, quality)
+        if self._mjpeg is None and sessao_inicial.platform is Platform.IOS and is_physical_udid(sessao_inicial.device_id):
+            # Sem WDA: so exibir a tela, pelo servico de captura do Instruments.
+            tela = IOSScreenCapture(on_error=lambda msg, dev=sessao_inicial.device_id: self.notify(
+                "stream.error", {"device_id": dev, "message": msg}))
+            tela.start(sessao_inicial.device_id)
+            self._ios_screen = tela
         ultimo_seq = [0]
 
         def capturar():
             sessao = self._require_session()
             retrato[:] = [sessao]
+            tela = self._ios_screen
+            if tela is not None and sessao.platform is Platform.IOS:
+                quadro = tela.latest()
+                if quadro is None or quadro[1] == ultimo_seq[0]:
+                    return None
+                data, ultimo_seq[0] = quadro
+                image = Image.open(io.BytesIO(data))
+                image.load()
+                return image
             reader = self._mjpeg
             if reader is not None and sessao.platform is Platform.IOS:
                 if not reader.is_running():
@@ -1346,7 +1368,8 @@ class EngineServer:
         return {
             "started": True, "fps": fps, "max_width": max_width, "format": fmt, "quality": quality,
             "idle_fps": idle_fps or 0, "profile": self.perf.estado.perfil,
-            "source": "wda_mjpeg" if self._mjpeg is not None else "capture",
+            "source": "wda_mjpeg" if self._mjpeg is not None else (
+                "ios_screenshot" if self._ios_screen is not None else "capture"),
         }
 
     def stream_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
@@ -1359,6 +1382,10 @@ class EngineServer:
             reader, self._mjpeg = self._mjpeg, None
         if reader is not None:
             reader.stop()
+        with self._state_lock:
+            tela, self._ios_screen = self._ios_screen, None
+        if tela is not None:
+            tela.stop()
         if self._stream:
             self._stream.stop()
             self._stream = None

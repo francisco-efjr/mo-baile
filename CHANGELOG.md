@@ -5,6 +5,28 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.31.0] - 2026-12-08
+
+### Adicionado
+
+- **Tela do aparelho (Windows):** página nova, logo depois do Início, que só
+  exibe a tela do aparelho, Android ou iPhone, sem toque, árvore nem
+  WebDriverAgent. Abre já mostrando o aparelho escolhido e tem Ligar, Parar,
+  Tela cheia e o fps ao vivo.
+- **Tela do iPhone sem WebDriverAgent.** Com um iPhone de cabo e o WDA fora do
+  ar, o `stream.start` passa a ler a tela pelo serviço de captura do
+  Instruments (`source: "ios_screenshot"`), num processo filho do
+  pymobiledevice3 que abre o túnel de desenvolvedor uma vez e manda as imagens
+  em sequência. Precisa só do Modo de desenvolvedor; a DDI é montada sozinha.
+  Dá alguns quadros por segundo. Com o WDA rodando, continua o MJPEG de antes.
+- Notificação nova **`stream.error`** (`{device_id, message}`): avisa quando o
+  espelho não consegue mais ler a tela, com o que fazer.
+
+### Alterado
+
+- O Espelho do Windows desliga o espelho ao sair da página, em vez de pausar,
+  para não disputar o espelho com a Tela do aparelho.
+
 ## [3.30.3] - 2026-12-08
 
 ### Corrigido

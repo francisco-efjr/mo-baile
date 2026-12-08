@@ -31,6 +31,7 @@ Mensagem sem `id`, empurrada pelo motor. A interface não faz polling.
 |---|---|
 | `stream.frame` | Um quadro novo, apenas quando a tela mudou. `device_id` diz de qual aparelho ele veio; quadro capturado antes de uma troca de aparelho não é emitido. Desde a 3.6 traz `format` (`jpeg`, o padrão, ou `png`) e `image_base64`; `png_base64` continua presente só quando o formato é PNG. No iOS, com o MJPEG do WebDriverAgent no ar (porta `WDA_MJPEG_PORT`, padrão 9100), o motor pede ao WDA quadros reduzidos (`mjpegScalingFactor`) para caberem no `max_width` e repassa o JPEG sem reencodar; se ainda vier maior, reduz e reencoda |
 | `stream.settled` | A tela parou de mudar. É o momento certo de reler a hierarquia |
+| `stream.error` | `{device_id, message}`: o espelho não consegue mais ler a tela (3.31.0). Hoje só a tela do iPhone sem WebDriverAgent avisa assim, por exemplo com o Modo de desenvolvedor desligado ou o cabo solto. O texto já diz o que fazer |
 | `proxy.event` | Uma requisição HTTP foi observada |
 | `analytics.event` | Um evento de tagueamento foi capturado |
 | `device.changed` | Um alvo foi conectado ou desconectado. `device_id` nulo significa que sumiu. Não é emitida pela escolha manual (`session.select_device`) nem ao ligar o vigia com um alvo já escolhido: só a chegada e a saída de um alvo geram a notificação (3.5.2) |
@@ -243,7 +244,7 @@ Métodos com `"progress": true` no contrato emitem, enquanto trabalham:
 
 | Método | Parâmetros | Devolve |
 |---|---|---|
-| `stream.start` | `fps`, `max_width`, `format` (`jpeg` padrão ou `png`), `quality` (JPEG, 10–95), `idle_fps` (cadência com a tela parada; `0` desliga). O que não vier sai do perfil de desempenho (completo: 6 fps, 900 px, 80, 2) e acompanha as trocas de perfil com o espelho ligado | confirma o início; devolve `fps`, `max_width`, `format`, `quality`, `idle_fps`, `profile` e `source` (`wda_mjpeg` quando o espelho iOS vem do MJPEG do WDA, `capture` quando vem de `simctl`/`screencap`). Formato inválido: `invalid_input` |
+| `stream.start` | `fps`, `max_width`, `format` (`jpeg` padrão ou `png`), `quality` (JPEG, 10–95), `idle_fps` (cadência com a tela parada; `0` desliga). O que não vier sai do perfil de desempenho (completo: 6 fps, 900 px, 80, 2) e acompanha as trocas de perfil com o espelho ligado | confirma o início; devolve `fps`, `max_width`, `format`, `quality`, `idle_fps`, `profile` e `source` (`wda_mjpeg` quando o espelho iOS vem do MJPEG do WDA, `capture` quando vem de `simctl`/`screencap`, `ios_screenshot` quando é um iPhone de cabo sem WDA rodando: a tela vem do serviço de captura do Instruments por um processo filho do pymobiledevice3, com o Modo de desenvolvedor ligado e sem assinatura nenhuma, a alguns quadros por segundo; falhas chegam por `stream.error`). Formato inválido: `invalid_input` |
 | `stream.stop` | — | idempotente |
 | `stream.stats` | — | quadros capturados, emitidos, descartados, fps medido |
 | `stream.pause` | — | para de capturar sem desligar o espelho (janela oculta, coberta ou minimizada). Vale também para o espelho que ligar depois, até o `stream.resume`. Durante `flow.run`, `flow.maestro_run` ou a escuta passiva o espelho continua, e a pausa passa a valer quando eles terminam. Devolve `{running, paused, kept_for}`: `kept_for` é `flow`, `passive` ou nulo. Idempotente |

@@ -49,6 +49,10 @@ public sealed class AppViewModels(EngineSession session)
 
     public MirrorViewModel Mirror { get; } = new(session);
 
+    public ScreenViewModel Screen => _screen ??= new(session, Home);
+
+    private ScreenViewModel? _screen;
+
     public AnalyticsViewModel Analytics { get; } = new(session);
 
     public IosNetworkViewModel IosNetwork { get; } = new(session);

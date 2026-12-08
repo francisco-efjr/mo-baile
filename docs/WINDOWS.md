@@ -8,6 +8,7 @@ estão no [ADR 0009](adr/0009-app-windows-winui.md).
 | Área | No Windows |
 |---|---|
 | Início | Aparelhos (Android e iPhone por cabo), pendências do ambiente, recentes e novidades |
+| Tela do aparelho | Só a tela do Android ou do iPhone, grande e sem toque: liga sozinha ao abrir (com aparelho escolhido) e para ao sair. Barra com o aparelho, **Ligar**, **Parar**, os quadros por segundo e **Tela cheia**. Não usa WebDriverAgent: no iPhone sem ele, a imagem vem por capturas (alguns quadros por segundo) e a tela avisa. Falha do stream aparece com o texto do motor |
 | Espelho e hierarquia | Espelho ao vivo, toque e digitação no aparelho, inspeção de elemento e lista filtrável. No iPhone, **Ligar espelho** primeiro confere o WebDriverAgent e, se ele não estiver de pé, liga (pode levar minutos, com o andamento à vista e **Cancelar**); o erro do motor aparece como veio, e um aviso mostra quantos dias faltam para a assinatura do WDA vencer |
 | Analytics | Escuta ao vivo do Firebase Analytics: logcat no Android, log do aparelho no iPhone por cabo |
 | Rede do iPhone | Só aparece com um iPhone escolhido. **Capturar** e **Parar**, filtro opcional pelo nome do processo do app; a cada 2 s, conexões (destino, porta, tipo, processo, bytes enviados e recebidos, pacotes, última vez vista) e nomes de DNS. Mostra destino, nome e tamanho do tráfego; o conteúdo HTTPS fica cifrado |
