@@ -108,6 +108,16 @@ public sealed record HomeTarget
     public bool Connected { get; init; }
     public TargetCapabilities Capabilities { get; init; } = new();
     public IReadOnlyList<string> BlockedBy { get; init; } = [];
+
+    /// <summary>Tipo do alvo em português para o cartão do Início.</summary>
+    public string KindLabel => Kind.ToLowerInvariant() switch
+    {
+        "physical" => "iPhone por cabo",
+        "simulator" => "simulador",
+        "emulator" => "emulador",
+        "device" => "aparelho por cabo",
+        _ => Kind,
+    };
 }
 
 public sealed record RecentItem

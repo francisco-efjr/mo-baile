@@ -5,6 +5,14 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.30.3] - 2026-12-08
+
+### Corrigido
+
+- **Início do Windows com iPhone:** o cartão mostrava o tipo cru
+  ("physical · UDID") e o subtítulo falava só em Android. Agora aparece
+  "iPhone por cabo", "emulador" ou "simulador", e o subtítulo cita os dois.
+
 ## [3.30.2] - 2026-12-08
 
 ### Alterado

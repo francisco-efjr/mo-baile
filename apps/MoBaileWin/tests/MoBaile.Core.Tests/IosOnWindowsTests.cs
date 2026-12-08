@@ -246,4 +246,12 @@ public sealed class IosOnWindowsTests
         Assert.AreEqual("1,5 MB", IosNetworkViewModel.FormatBytes(1536 * 1024));
         Assert.AreEqual(string.Empty, IosNetworkViewModel.FormatTime(null));
     }
+
+    [TestMethod]
+    public void Tipo_do_alvo_aparece_em_portugues_no_Inicio()
+    {
+        Assert.AreEqual("iPhone por cabo", new MoBaile.Core.Dto.HomeTarget { Kind = "physical" }.KindLabel);
+        Assert.AreEqual("emulador", new MoBaile.Core.Dto.HomeTarget { Kind = "emulator" }.KindLabel);
+        Assert.AreEqual("outro", new MoBaile.Core.Dto.HomeTarget { Kind = "outro" }.KindLabel);
+    }
 }

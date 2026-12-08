@@ -9,7 +9,7 @@
     <ScrollViewer>
         <StackPanel Spacing="8" MaxWidth="1100" HorizontalAlignment="Stretch">
             <TextBlock Text="Início" Style="{StaticResource MbPageTitle}" />
-            <TextBlock Text="Escolha o aparelho Android, resolva pendências e retome o trabalho." TextWrapping="Wrap"
+            <TextBlock Text="Escolha o aparelho (Android ou iPhone por cabo), resolva pendências e retome o trabalho." TextWrapping="Wrap"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
             <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="Não deu certo"
@@ -55,7 +55,7 @@
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                    <Run Text="{x:Bind Kind}" /><Run Text=" · " /><Run Text="{x:Bind Id}" />
+                                    <Run Text="{x:Bind KindLabel}" /><Run Text=" · " /><Run Text="{x:Bind Id}" />
                                 </TextBlock>
                                 <Button Grid.Row="2" Content="Usar este aparelho" Style="{StaticResource AccentButtonStyle}"
                                         VerticalAlignment="Bottom" Click="UseTarget_Click" Tag="{x:Bind}" />
