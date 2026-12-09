@@ -160,7 +160,7 @@ public sealed class ReportImportViewModel : PageViewModel
             {
                 if (string.IsNullOrWhiteSpace(Projeto) && value is not null)
                 {
-                    Projeto = Path.GetFileName(value.TrimEnd('\\', '/'));
+                    Projeto = PathText.FileName(value.TrimEnd('\\', '/'));
                 }
 
                 Refresh();
@@ -222,8 +222,8 @@ public sealed class ReportImportViewModel : PageViewModel
     public bool HasResult => Result is not null;
 
     public string? ResultLine => Result is not { } r ? null
-        : r.DoubtsTotal == 0 ? $"Rascunho com {r.Review.Count} cards, sem dúvidas do OCR · {Path.GetFileName(r.SpecPath)}"
-        : $"Rascunho com {r.Review.Count} cards e {r.DoubtsTotal} dúvidas para conferir · {Path.GetFileName(r.SpecPath)}";
+        : r.DoubtsTotal == 0 ? $"Rascunho com {r.Review.Count} cards, sem dúvidas do OCR · {PathText.FileName(r.SpecPath)}"
+        : $"Rascunho com {r.Review.Count} cards e {r.DoubtsTotal} dúvidas para conferir · {PathText.FileName(r.SpecPath)}";
 
     /// <summary>Os cards com dúvida do OCR, para conferir antes de auditar.</summary>
     public ObservableCollection<ImportReviewItem> Doubts { get; } = [];
@@ -291,7 +291,7 @@ public sealed class ReportImportViewModel : PageViewModel
                 for (var i = 0; i < images.Count; i++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
-                    var name = Path.GetFileName(images[i]);
+                    var name = PathText.FileName(images[i]);
                     ProgressText = $"Lendo o print {i + 1} de {images.Count} · {name}";
                     ProgressValue = 90.0 * i / images.Count;
                     try

@@ -5,6 +5,16 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.34.1] - 2026-12-09
+
+### Corrigido
+
+- O núcleo do app do Windows lê os caminhos que vêm do motor com `\` e `/` em
+  qualquer sistema (`PathText`). No Linux do CI, o nome do print saía com o
+  caminho inteiro e o editor de spec montava um caminho errado.
+- O CI do Windows publica cada teste C# que falhou como anotação, que dá para
+  ler sem login.
+
 ## [3.34.0] - 2026-12-09
 
 O app do Windows chega perto do Mac: as telas que faltavam vieram, e os logs

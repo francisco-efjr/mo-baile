@@ -89,7 +89,7 @@ public sealed class ScreenRecordingViewModel : PageViewModel
         }
     }
 
-    public string? SavedFolder => SavedPath is null ? null : Path.GetDirectoryName(SavedPath);
+    public string? SavedFolder => SavedPath is null ? null : PathText.DirectoryName(SavedPath);
 
     public bool HasSaved => SavedPath is not null;
 
@@ -159,7 +159,7 @@ public sealed class ScreenRecordingViewModel : PageViewModel
                 SavedPath = path;
                 SavedLine = path is null ? null : string.Create(
                     CultureInfo.GetCultureInfo("pt-BR"),
-                    $"{Path.GetFileName(path)} · {Clock(result.DurationS)} · {result.SizeBytes / 1024.0 / 1024.0:0.0} MB");
+                    $"{PathText.FileName(path)} · {Clock(result.DurationS)} · {result.SizeBytes / 1024.0 / 1024.0:0.0} MB");
             }).ConfigureAwait(true);
             if (!ok)
             {

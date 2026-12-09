@@ -73,7 +73,23 @@ jobs:
       - name: Dependências do motor
         run: python -m pip install -r tools/windows/requirements-embed.txt
       - name: Testes do MoBaile.Core
-        run: dotnet test apps/MoBaileWin/tests/MoBaile.Core.Tests -c Release --nologo --logger "console;verbosity=normal"
+        run: dotnet test apps/MoBaileWin/tests/MoBaile.Core.Tests -c Release --nologo --logger "console;verbosity=normal" --logger "trx;LogFileName=core.trx" --results-directory test-results
+      # O log do job só abre com login; a anotação é pública. Cada teste que
+      # falhou vira uma anotação com o nome e o começo da mensagem.
+      - name: Testes que falharam (anotações)
+        if: failure()
+        shell: python
+        run: |
+          import glob, xml.etree.ElementTree as ET
+          ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+          for arquivo in glob.glob("test-results/**/*.trx", recursive=True):
+              for r in ET.parse(arquivo).getroot().iterfind(".//t:UnitTestResult", ns):
+                  if r.get("outcome") != "Failed":
+                      continue
+                  msg = r.findtext(".//t:Message", default="", namespaces=ns)
+                  pilha = r.findtext(".//t:StackTrace", default="", namespaces=ns)
+                  texto = (msg + " | " + pilha)[:900].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+                  print(f"::error title={r.get('testName')}::{texto}")
 
   app:
     name: App WinUI 3 (${{ matrix.arch }})

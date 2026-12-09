@@ -460,7 +460,7 @@ public sealed class FlowRunnerViewModel : PageViewModel
             return;
         }
 
-        BeginRun(FlowRunSource.Maestro, System.IO.Path.GetFileName(path));
+        BeginRun(FlowRunSource.Maestro, PathText.FileName(path));
         var ok = await GuardAsync(async () =>
         {
             var resumo = await Session.CallAsync<MaestroFlowSummary>(
@@ -473,7 +473,7 @@ public sealed class FlowRunnerViewModel : PageViewModel
 
             if (IsRunning)
             {
-                Notice = $"Rodando {System.IO.Path.GetFileName(path)}…";
+                Notice = $"Rodando {PathText.FileName(path)}…";
             }
         }).ConfigureAwait(true);
         if (!ok && IsRunning)
@@ -494,7 +494,7 @@ public sealed class FlowRunnerViewModel : PageViewModel
         var exportado = await Session.CallAsync<MaestroExport>(
             "flow.maestro_export", new Dictionary<string, object?> { ["save"] = true, ["name"] = nome }).ConfigureAwait(true);
         ExportedPath = exportado.Path;
-        var arquivo = exportado.Path is { } p ? $"flows\\{System.IO.Path.GetFileName(p)}" : "flows";
+        var arquivo = exportado.Path is { } p ? $"flows\\{PathText.FileName(p)}" : "flows";
         Notice = exportado.Variables.Count == 0
             ? $"Flow salvo em {arquivo}."
             : $"Flow salvo em {arquivo} · pede {string.Join(", ", exportado.Variables)} em env.";

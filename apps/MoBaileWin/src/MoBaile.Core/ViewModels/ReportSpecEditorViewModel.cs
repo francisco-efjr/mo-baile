@@ -60,7 +60,7 @@ public sealed partial class ReportSpecEditorViewModel : PageViewModel
 
     public string Header => SpecPath is null
         ? "Abra uma spec para editar os cards."
-        : $"{_projeto ?? Path.GetFileNameWithoutExtension(SpecPath)} · {Cards.Count} cards · {Path.GetFileName(SpecPath)}";
+        : $"{_projeto ?? PathText.FileNameWithoutExtension(SpecPath)} · {Cards.Count} cards · {PathText.FileName(SpecPath)}";
 
     /// <summary>Validação do motor sobre o que está no disco; nulo quando a spec vale.</summary>
     public string? SpecError
@@ -104,7 +104,7 @@ public sealed partial class ReportSpecEditorViewModel : PageViewModel
     public string? SelectedPrintPath => PrintPath(Selected);
 
     public string? PrintPath(CardDraft? card) =>
-        _printsDir is null || string.IsNullOrEmpty(card?.PrintName) ? null : Path.Combine(_printsDir, card.PrintName);
+        _printsDir is null || string.IsNullOrEmpty(card?.PrintName) ? null : PathText.Combine(_printsDir, card.PrintName);
 
     public string Search
     {

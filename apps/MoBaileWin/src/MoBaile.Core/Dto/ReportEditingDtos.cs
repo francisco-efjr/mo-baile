@@ -80,7 +80,7 @@ public sealed record ImportReviewItem
     public string? Event { get; init; }
     public IReadOnlyList<string> Doubts { get; init; } = [];
 
-    public string PrintName => System.IO.Path.GetFileName(Print);
+    public string PrintName => MoBaile.Core.ViewModels.PathText.FileName(Print);
 
     public string DoubtsText => string.Join("\n", Doubts);
 }
