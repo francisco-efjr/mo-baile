@@ -33,7 +33,13 @@ class TestBasico(unittest.TestCase):
             pin = airplay.new_pin()
             self.assertRegex(pin, r"^[1-9]\d{3}$")
 
-    def test_comando_pede_pin_portas_fixas_e_sem_sufixo(self):
+    def test_comando_sem_pin_por_padrao_portas_fixas_e_sem_sufixo(self):
+        # 3.33.1: o UxPlay 1.73.7 recusa o PIN do iOS 27.
+        cmd = airplay.build_command("uxplay.exe", "Mo baile", None)
+        self.assertEqual(cmd[:5], ["uxplay.exe", "-n", "Mo baile", "-nh", "-p"])
+        self.assertNotIn("-pin", cmd)
+
+    def test_comando_com_pin_quando_pedido(self):
         cmd = airplay.build_command("uxplay.exe", "Mo baile", "4321")
         self.assertEqual(cmd[:7], ["uxplay.exe", "-n", "Mo baile", "-nh", "-pin", "4321", "-p"])
 
@@ -70,12 +76,25 @@ class TestEventos(unittest.TestCase):
                       "Accepted IPv4 client on socket 1234, port 7000",
                       "Accepted IPv6 client on socket 1235",
                       "Begin streaming to GStreamer video pipeline",
-                      "Connection closed on socket 1234"):
+                      "Connection closed on socket 1234",
+                      "Connection closed on socket 1235"):
             self.rx.handle_line(linha)
         metodos = [m for m, _ in self.avisos]
         self.assertEqual(metodos, ["airplay.connected", "airplay.streaming", "airplay.disconnected"])
         self.assertEqual(self.avisos[0][1]["client"], "iPhone de Francisco")
         self.assertFalse(self.rx.connected)
+
+    def test_pareamento_fecha_uma_conexao_e_abre_outra_sem_cair(self):
+        # Visto com iPhone de verdade: a conexão do pareamento fecha e outra abre.
+        for linha in ("Accepted IPv6 client on socket 8840, port 7000",
+                      "Accepted IPv6 client on socket 8836, port 7000",
+                      "Connection closed on socket 8840",
+                      "Begin streaming to GStreamer video pipeline"):
+            self.rx.handle_line(linha)
+        self.assertEqual([m for m, _ in self.avisos], ["airplay.connected", "airplay.streaming"])
+        self.assertTrue(self.rx.streaming)
+        self.rx.handle_line("Connection closed on socket 8836")
+        self.assertEqual(self.avisos[-1][0], "airplay.disconnected")
 
     def test_linha_qualquer_nao_muda_nada(self):
         self.rx.handle_line("raop_rtp_mirror starting mirroring")
@@ -97,7 +116,7 @@ class TestProcesso(unittest.TestCase):
         script.write_text(textwrap.dedent(corpo), encoding="utf-8")
         rx = airplay.AirPlayReceiver(notify=lambda m, d: avisos.append((m, d)), uxplay_path=sys.executable)
         patcher = mock.patch.object(airplay, "build_command",
-                                    side_effect=lambda exe, nome, pin: [sys.executable, str(script), nome, pin])
+                                    side_effect=lambda exe, nome, pin: [sys.executable, str(script), nome, str(pin)])
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(rx.stop)
@@ -111,8 +130,9 @@ class TestProcesso(unittest.TestCase):
             print("Begin streaming to GStreamer video pipeline", flush=True)
             time.sleep(60)
         """, avisos)
-        st = rx.start("Mo baile")
-        self.assertTrue(st["pin"].isdigit() and len(st["pin"]) == 4)
+        with mock.patch.object(airplay, "log_path", return_value=self.tmp / "airplay.log"):
+            st = rx.start("Mo baile")
+        self.assertIsNone(st["pin"])
         self.assertTrue(st["running"])
         self.assertTrue(_esperar(lambda: any(m == "airplay.streaming" for m, _ in avisos)))
         streaming = next(d for m, d in avisos if m == "airplay.streaming")
@@ -120,6 +140,7 @@ class TestProcesso(unittest.TestCase):
         rx.stop()
         time.sleep(0.5)
         self.assertFalse(rx.is_running())
+        self.assertIn("Begin streaming", (self.tmp / "airplay.log").read_text(encoding="utf-8"))
         self.assertFalse(any(m == "airplay.exited" for m, _ in avisos))
         self.assertIsNone(rx.status()["pin"])
 
@@ -136,7 +157,7 @@ class TestProcesso(unittest.TestCase):
         rx = self._rx("import time; time.sleep(60)\n", avisos)
         pins = set()
         for nome in ("Mo baile", "Mo baile 2", "Mo baile 3"):
-            pins.add(rx.start(nome)["pin"])
+            pins.add(rx.start(nome, pin=True)["pin"])
         self.assertGreaterEqual(len(pins), 2)
 
     def test_recusa_nome_estranho_e_sem_bonjour(self):

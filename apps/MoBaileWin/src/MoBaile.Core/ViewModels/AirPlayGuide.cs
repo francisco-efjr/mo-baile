@@ -39,7 +39,11 @@ public sealed record AirPlayGuideShot(int Number, string ImagePath, int Width, i
 /// <summary>Guia montado com as capturas do iPhone do dono.</summary>
 public sealed record AirPlayGuide(DateTimeOffset CapturedAt, IReadOnlyList<AirPlayGuideShot> Shots)
 {
-    /// <summary>Os três passos para espelhar a tela, na ordem.</summary>
+    /// <summary>
+    /// Os passos para espelhar a tela, na ordem. Desde a 3.33.1 o receptor sobe
+    /// sem código (o iOS 27 recusa a prova do PIN do UxPlay): são dois passos, e
+    /// um guia antigo com três usa só os dois primeiros.
+    /// </summary>
     public static IReadOnlyList<AirPlayGuideStepInfo> Steps { get; } =
     [
         new(1, "Abra a Central de Controle",
@@ -48,9 +52,6 @@ public sealed record AirPlayGuide(DateTimeOffset CapturedAt, IReadOnlyList<AirPl
         new(2, "Escolha Mo baile",
             "Toque em Espelhar Tela para abrir a lista de aparelhos.",
             "Toque em Mo baile"),
-        new(3, "Digite o código",
-            "Toque em Mo baile na lista: o iPhone abre o campo do código.",
-            "Toque no campo do código e digite o código do Mo baile"),
     ];
 }
 
@@ -84,13 +85,21 @@ public sealed class AirPlayGuideStore(string directory)
         try
         {
             var stored = JsonSerializer.Deserialize<StoredGuide>(File.ReadAllText(index), Json);
-            if (stored?.Steps is not { Count: > 0 } steps || steps.Count != AirPlayGuide.Steps.Count)
+            var count = AirPlayGuide.Steps.Count;
+            if (stored?.Steps is not { } all)
+            {
+                return null;
+            }
+
+            // Passos além dos de hoje (o 3, do código, até a 3.33.0) ficam de fora.
+            var steps = all.Where(s => s.Number >= 1 && s.Number <= count).OrderBy(s => s.Number).ToList();
+            if (steps.Count != count || steps.Select(s => s.Number).Distinct().Count() != count)
             {
                 return null;
             }
 
             var shots = new List<AirPlayGuideShot>();
-            foreach (var step in steps.OrderBy(s => s.Number))
+            foreach (var step in steps)
             {
                 var path = Path.Combine(Directory, ImageName(step.Number));
                 if (step.Number < 1 || step.Number > AirPlayGuide.Steps.Count || !File.Exists(path))
@@ -130,6 +139,12 @@ public sealed class AirPlayGuideStore(string directory)
             File.WriteAllBytes(path, capture.Png);
             steps.Add(new StoredStep(number, capture.Width, capture.Height, capture.Point!.X, capture.Point.Y));
             shots.Add(new AirPlayGuideShot(number, path, capture.Width, capture.Height, capture.Point));
+        }
+
+        // Captura de passo que não existe mais (o 3, de guias antigos) sai junto.
+        for (var extra = captures.Count + 1; File.Exists(Path.Combine(Directory, ImageName(extra))); extra++)
+        {
+            File.Delete(Path.Combine(Directory, ImageName(extra)));
         }
 
         File.WriteAllText(Path.Combine(Directory, IndexFile), JsonSerializer.Serialize(new StoredGuide(capturedAt, steps), Json));

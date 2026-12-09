@@ -5,6 +5,29 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.33.1] - 2026-12-09
+
+### Corrigido
+
+- **iPhone sem cabo conecta no iOS 27.** O UxPlay 1.73.7 recusa a prova de
+  código do iOS 27 ("client_proof_len 20 invalid") e o iPhone pedia o código
+  sem fim. O receptor agora sobe sem código: quem entra é quem está na mesma
+  rede Wi-Fi.
+- **A imagem não volta mais para o QR no meio da conexão.** O pareamento fecha
+  uma conexão e abre outra; o motor só avisa a queda quando o iPhone fecha a
+  última.
+- **Sem erros em série no log no modo sem fio.** O espelho antigo não fica mais
+  tentando capturar a tela sem aparelho escolhido.
+
+### Mudado
+
+- **A rede em que o PC já está vem primeiro.** Pelo hotspot do PC a imagem
+  travava (a placa Wi-Fi divide o rádio com a rede do PC); na mesma rede ficou
+  fluida. O painel diz "Conecte o iPhone ao Wi-Fi <rede>" e mostra o QR dessa
+  rede só quando você pede ("Mostrar o QR da rede"). O hotspot virou plano B.
+- O guia do Espelhar Tela tem 2 passos (sem a tela do código).
+- A saída do receptor fica em `airplay.log`, na pasta de logs do Mo baile.
+
 ## [3.33.0] - 2026-12-08
 
 ### Adicionado

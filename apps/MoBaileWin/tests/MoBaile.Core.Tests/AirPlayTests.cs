@@ -60,6 +60,21 @@ public sealed class AirPlayTests
         }
     }
 
+    private sealed class FakeReader(PcNetwork network, WifiSecret? secret) : IWifiProfileReader
+    {
+        public bool Fail { get; init; }
+
+        public List<string> SecretsAsked { get; } = [];
+
+        public Task<PcNetwork> GetCurrentAsync(CancellationToken cancellationToken = default) => Task.FromResult(network);
+
+        public Task<WifiSecret?> ReadSecretAsync(string ssid, CancellationToken cancellationToken = default)
+        {
+            SecretsAsked.Add(ssid);
+            return Fail ? throw new InvalidOperationException("netsh falhou") : Task.FromResult(secret);
+        }
+    }
+
     private static readonly object[] AlvosComIphone =
     [
         new { id = Iphone, name = "iPhone XR", platform = "ios", kind = "physical", running = true, connected = true },
@@ -88,7 +103,7 @@ public sealed class AirPlayTests
                 "airplay.start" => new
                 {
                     available = true, bonjour = true, running = true, connected = false, streaming = false, client = (string?)null,
-                    name = "Mo baile", pin = "0421", pid = ReceptorPid, window_title = "Direct3D11 renderer",
+                    name = "Mo baile", pin = (string?)null, pid = ReceptorPid, window_title = "Direct3D11 renderer",
                     ports = new { tcp = new[] { 7000, 7001, 7100 }, udp = new[] { 6000, 6001, 7011 } },
                 },
                 "airplay.stop" => new { stopped = true },
@@ -137,14 +152,16 @@ public sealed class AirPlayTests
     // ---- Ciclo do sem fio ----
 
     [TestMethod]
-    public async Task Entrar_no_sem_fio_liga_o_receptor_e_o_hotspot_e_mostra_o_qr()
+    public async Task Entrar_no_sem_fio_usa_a_mesma_rede_com_qr_escondido_e_sem_hotspot()
     {
         var (engine, session, calls, home) = await ConnectAsync();
         await using (engine)
         {
-            var hotspot = new FakeHotspot(new HotspotInfo(true, false, "MoBaile-PC", "senha;forte"));
+            var hotspot = new FakeHotspot(new HotspotInfo(true, false, "MoBaile-PC", "x"));
+            var rede = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Mel"), new WifiSecret(false, "senha;forte"));
             var tela = new ScreenViewModel(session, home) { EmbedHost = new FakeHost() };
             tela.AirPlay.Hotspot = hotspot;
+            tela.AirPlay.NetworkReader = rede;
             await tela.OnShownAsync();
             Assert.AreEqual(1, Count(calls, "stream.start"), "começa pelo cabo");
 
@@ -154,11 +171,16 @@ public sealed class AirPlayTests
             var start = calls.Single(c => c.Method == "airplay.start");
             Assert.AreEqual("Mo baile", start.Params.GetProperty("name").GetString());
             Assert.AreEqual(AirPlayPhase.Waiting, tela.AirPlay.Phase);
-            Assert.AreEqual("0 4 2 1", tela.AirPlay.PinDisplay);
-            Assert.AreEqual(1, hotspot.Starts);
-            Assert.IsTrue(tela.AirPlay.WeStartedHotspot);
-            Assert.AreEqual(@"WIFI:T:WPA;S:MoBaile-PC;P:senha\;forte;;", tela.AirPlay.QrPayload);
-            Assert.IsNotNull(tela.AirPlay.QrModules);
+            Assert.AreEqual("Conecte o iPhone ao Wi-Fi Mel", tela.AirPlay.NetworkHeadline);
+            Assert.AreEqual(@"WIFI:T:WPA;S:Mel;P:senha\;forte;;", tela.AirPlay.QrPayload);
+            CollectionAssert.AreEqual(new[] { "Mel" }, rede.SecretsAsked);
+            Assert.IsTrue(tela.AirPlay.ShowQrPlaceholder, "o QR começa escondido");
+            Assert.IsFalse(tela.AirPlay.ShowQr);
+            tela.AirPlay.RevealQr();
+            Assert.IsTrue(tela.AirPlay.ShowQr);
+            Assert.AreEqual(0, hotspot.Starts, "hotspot só como plano B");
+            Assert.IsFalse(tela.AirPlay.HasHotspotWarning);
+            Assert.IsFalse(tela.AirPlay.HasPin, "o receptor sobe sem código (pin nulo)");
             Assert.IsTrue(tela.ShowAirPlayPanel);
             Assert.AreEqual("AirPlay · esperando o iPhone", tela.DeviceLine);
             Assert.IsFalse(tela.StartCommand.CanExecute(null));
@@ -167,19 +189,129 @@ public sealed class AirPlayTests
     }
 
     [TestMethod]
-    public async Task Pc_sem_hotspot_avisa_e_ainda_mostra_codigo()
+    public async Task Rede_aberta_vira_nopass_e_sem_senha_nao_tem_qr()
+    {
+        var (engine, session, _, home) = await ConnectAsync();
+        await using (engine)
+        {
+            var tela = new ScreenViewModel(session, home);
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Café"), new WifiSecret(true, null));
+            await tela.SetWirelessAsync(true);
+            Assert.AreEqual("WIFI:T:nopass;S:Café;;", tela.AirPlay.QrPayload);
+        }
+
+        var (engine2, session2, _, home2) = await ConnectAsync();
+        await using (engine2)
+        {
+            var tela = new ScreenViewModel(session2, home2);
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Mel"), null);
+            await tela.SetWirelessAsync(true);
+            Assert.IsFalse(tela.AirPlay.HasQr, "sem senha legível, só o texto");
+            Assert.AreEqual("Conecte o iPhone ao Wi-Fi Mel", tela.AirPlay.NetworkStep);
+        }
+    }
+
+    [TestMethod]
+    public async Task Pc_no_cabo_pede_o_wifi_do_roteador_e_falha_de_leitura_nao_quebra()
+    {
+        var (engine, session, _, home) = await ConnectAsync();
+        await using (engine)
+        {
+            var tela = new ScreenViewModel(session, home);
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wired), null);
+            await tela.SetWirelessAsync(true);
+            Assert.AreEqual("Conecte o iPhone ao Wi-Fi da rede do seu roteador (o PC está no cabo)", tela.AirPlay.NetworkHeadline);
+            Assert.IsFalse(tela.AirPlay.HasQr);
+        }
+
+        var (engine2, session2, _, home2) = await ConnectAsync();
+        await using (engine2)
+        {
+            var tela = new ScreenViewModel(session2, home2);
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Mel"), null) { Fail = true };
+            await tela.SetWirelessAsync(true);
+            Assert.AreEqual(AirPlayPhase.Waiting, tela.AirPlay.Phase);
+            Assert.IsFalse(tela.AirPlay.HasQr);
+            Assert.IsFalse(tela.AirPlay.HasError, "falha ao ler a senha não é erro na tela");
+        }
+    }
+
+    [TestMethod]
+    public async Task Hotspot_e_plano_b_com_aviso_e_volta_para_a_mesma_rede()
+    {
+        var (engine, session, _, home) = await ConnectAsync();
+        await using (engine)
+        {
+            var hotspot = new FakeHotspot(new HotspotInfo(true, false, "MoBaile-PC", "12345678"));
+            var tela = new ScreenViewModel(session, home);
+            tela.AirPlay.Hotspot = hotspot;
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Mel"), new WifiSecret(false, "abc12345"));
+            await tela.SetWirelessAsync(true);
+
+            await tela.AirPlay.UseHotspotAsync();
+            Assert.IsTrue(tela.AirPlay.UsingHotspot);
+            Assert.AreEqual(AirPlayViewModel.HotspotLagNote, tela.AirPlay.HotspotWarning);
+            Assert.AreEqual(1, hotspot.Starts);
+            Assert.AreEqual("WIFI:T:WPA;S:MoBaile-PC;P:12345678;;", tela.AirPlay.QrPayload);
+            Assert.AreEqual("Conecte o iPhone ao hotspot MoBaile-PC", tela.AirPlay.NetworkHeadline);
+            Assert.IsTrue(tela.AirPlay.ShowQrPlaceholder, "QR novo começa escondido");
+
+            await tela.AirPlay.UseSameNetworkAsync();
+            Assert.IsFalse(tela.AirPlay.UsingHotspot);
+            Assert.AreEqual(1, hotspot.Stops, "o Mo baile ligou, o Mo baile desliga");
+            Assert.AreEqual("WIFI:T:WPA;S:Mel;P:abc12345;;", tela.AirPlay.QrPayload);
+        }
+    }
+
+    [TestMethod]
+    public async Task Pc_sem_hotspot_avisa_e_fica_na_mesma_rede()
     {
         var (engine, session, _, home) = await ConnectAsync();
         await using (engine)
         {
             var hotspot = new FakeHotspot(new HotspotInfo(false, false, null, null));
-            var tela = new ScreenViewModel(session, home) { EmbedHost = new FakeHost() };
+            var tela = new ScreenViewModel(session, home);
             tela.AirPlay.Hotspot = hotspot;
+            tela.AirPlay.NetworkReader = new FakeReader(new PcNetwork(PcNetworkKind.Wifi, "Mel"), new WifiSecret(false, "abc12345"));
             await tela.SetWirelessAsync(true);
+            await tela.AirPlay.UseHotspotAsync();
             Assert.AreEqual(AirPlayViewModel.NoHotspotNote, tela.AirPlay.HotspotNote);
-            Assert.IsFalse(tela.AirPlay.HasQr);
-            Assert.IsTrue(tela.AirPlay.HasPin);
+            Assert.IsFalse(tela.AirPlay.UsingHotspot);
+            Assert.AreEqual("WIFI:T:WPA;S:Mel;P:abc12345;;", tela.AirPlay.QrPayload);
             Assert.AreEqual(0, hotspot.Starts);
+        }
+    }
+
+    [TestMethod]
+    public async Task Codigo_que_ainda_venha_do_motor_aparece()
+    {
+        var (engine, session, _, home) = await ConnectAsync(extra: (m, _) =>
+            m == "airplay.start" ? new { running = true, name = "Mo baile", pin = "0421", pid = ReceptorPid } : null);
+        await using (engine)
+        {
+            var tela = new ScreenViewModel(session, home);
+            await tela.SetWirelessAsync(true);
+            Assert.IsTrue(tela.AirPlay.HasPin);
+            Assert.AreEqual("0 4 2 1", tela.AirPlay.PinDisplay);
+        }
+    }
+
+    [TestMethod]
+    public async Task Sem_fio_nunca_chama_stream_start_e_para_o_stream_ao_entrar()
+    {
+        var (engine, session, calls, home) = await ConnectAsync();
+        await using (engine)
+        {
+            var tela = new ScreenViewModel(session, home);
+            await tela.SetWirelessAsync(true);
+            Assert.AreEqual(1, Count(calls, "stream.stop"), "para um stream que a tela nem sabia que existia");
+            await tela.OnHiddenAsync();
+            await tela.OnShownAsync();
+            await tela.SetVisibleAsync(false);
+            await tela.SetVisibleAsync(true);
+            Assert.AreEqual(0, Count(calls, "stream.start"));
+            Assert.AreEqual(0, Count(calls, "stream.resume"));
+            Assert.AreEqual(2, Count(calls, "airplay.start"));
         }
     }
 
@@ -238,7 +370,9 @@ public sealed class AirPlayTests
             var tela = new ScreenViewModel(session, home) { EmbedHost = new FakeHost() };
             tela.AirPlay.Hotspot = nosso;
             await tela.SetWirelessAsync(true);
+            await tela.AirPlay.UseHotspotAsync();
             await tela.OnHiddenAsync();
+            Assert.IsFalse(tela.AirPlay.UsingHotspot);
             Assert.AreEqual(1, Count(calls, "airplay.stop"));
             Assert.AreEqual(1, nosso.Stops, "o Mo baile ligou, o Mo baile desliga");
             Assert.AreEqual(AirPlayPhase.Off, tela.AirPlay.Phase);
@@ -247,6 +381,7 @@ public sealed class AirPlayTests
             tela.AirPlay.Hotspot = doDono;
             await tela.OnShownAsync();
             Assert.AreEqual(2, Count(calls, "airplay.start"), "voltar à página religa o sem fio");
+            await tela.AirPlay.UseHotspotAsync();
             await tela.SetWirelessAsync(false);
             Assert.AreEqual(2, Count(calls, "airplay.stop"));
             Assert.AreEqual(0, doDono.Starts);
@@ -306,20 +441,23 @@ public sealed class AirPlayTests
         {
             var store = new AirPlayGuideStore(dir);
             Assert.IsNull(store.Load(), "sem guia");
-            var capturas = Enumerable.Range(1, 3)
+            Assert.HasCount(2, AirPlayGuide.Steps, "sem o passo do código desde a 3.33.1");
+            var capturas = Enumerable.Range(1, 2)
                 .Select(i => new GuideCapture([0x89, 0x50, (byte)i], 1170, 2532, new GuidePoint(0.1 * i, 0.2 * i)))
                 .ToList();
             var quando = new DateTimeOffset(2026, 12, 8, 18, 30, 0, TimeSpan.FromHours(-3));
+            File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(dir).FullName, "step3.png"), [9]);
             store.Save(capturas, quando);
 
             Assert.IsTrue(File.Exists(Path.Combine(dir, "step1.png")));
+            Assert.IsFalse(File.Exists(Path.Combine(dir, "step3.png")), "captura do passo antigo sai");
             Assert.IsTrue(File.Exists(Path.Combine(dir, "guia.json")));
             var lido = store.Load();
             Assert.IsNotNull(lido);
             Assert.AreEqual(quando, lido.CapturedAt);
-            Assert.HasCount(3, lido.Shots);
-            Assert.AreEqual(0.3, lido.Shots[2].Point.X, 1e-9);
-            Assert.AreEqual(0.6, lido.Shots[2].Point.Y, 1e-9);
+            Assert.HasCount(2, lido.Shots);
+            Assert.AreEqual(0.2, lido.Shots[1].Point.X, 1e-9);
+            Assert.AreEqual(0.4, lido.Shots[1].Point.Y, 1e-9);
             Assert.AreEqual(1170, lido.Shots[0].Width);
             CollectionAssert.AreEqual(new byte[] { 0x89, 0x50, 2 }, File.ReadAllBytes(lido.Shots[1].ImagePath));
 
@@ -332,6 +470,35 @@ public sealed class AirPlayTests
             {
                 Directory.Delete(dir, recursive: true);
             }
+        }
+    }
+
+    [TestMethod]
+    public void Guia_antigo_de_tres_passos_usa_so_os_dois_primeiros()
+    {
+        var dir = TempDir();
+        try
+        {
+            Directory.CreateDirectory(dir);
+            for (var i = 1; i <= 3; i++)
+            {
+                File.WriteAllBytes(Path.Combine(dir, $"step{i}.png"), [(byte)i]);
+            }
+
+            File.WriteAllText(Path.Combine(dir, "guia.json"), """
+                {"captured_at":"2026-12-08T18:30:00-03:00","steps":[
+                 {"number":1,"width":1170,"height":2532,"x":0.8,"y":0.1},
+                 {"number":2,"width":1170,"height":2532,"x":0.5,"y":0.4},
+                 {"number":3,"width":1170,"height":2532,"x":0.5,"y":0.6}]}
+                """);
+            var lido = new AirPlayGuideStore(dir).Load();
+            Assert.IsNotNull(lido);
+            Assert.HasCount(2, lido.Shots);
+            Assert.AreEqual(0.4, lido.Shots[1].Point.Y, 1e-9);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
         }
     }
 
@@ -369,7 +536,7 @@ public sealed class AirPlayTests
                 AirPlayGuide? salvo = null;
                 assistente.Completed += g => salvo = g;
                 Assert.IsFalse(assistente.NextCommand.CanExecute(null));
-                for (var i = 0; i < 3; i++)
+                for (var i = 0; i < 2; i++)
                 {
                     await assistente.CaptureCommand.ExecuteAsync(null);
                     Assert.IsTrue(assistente.HasCapture);
@@ -378,7 +545,7 @@ public sealed class AirPlayTests
                     assistente.NextCommand.Execute(null);
                 }
 
-                Assert.AreEqual(3, Count(calls, "ios_screen.snapshot"));
+                Assert.AreEqual(2, Count(calls, "ios_screen.snapshot"), "dois passos");
                 Assert.IsNotNull(salvo);
                 Assert.AreEqual(0.25, salvo.Shots[0].Point.X, 1e-9);
                 Assert.AreEqual(0.25, salvo.Shots[0].Point.Y, 1e-9);
@@ -416,7 +583,7 @@ public sealed class AirPlayTests
         var session = new EngineSession(new FakeConnector(engine), InlineDispatcher.Instance);
         var airplay = new AirPlayViewModel(session);
         airplay.PreviousGuideStep();
-        Assert.AreEqual(2, airplay.GuideIndex);
+        Assert.AreEqual(1, airplay.GuideIndex);
         airplay.NextGuideStep();
         Assert.AreEqual(0, airplay.GuideIndex);
     }

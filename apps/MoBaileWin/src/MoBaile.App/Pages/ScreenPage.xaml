@@ -105,6 +105,8 @@
                      Message="{x:Bind ViewModel.AirPlay.ExitMessage, Mode=OneWay}" IsClosable="False" />
             <InfoBar IsOpen="{x:Bind ViewModel.AirPlay.HasHotspotNote, Mode=OneWay}" Severity="Informational" Title="Hotspot"
                      Message="{x:Bind ViewModel.AirPlay.HotspotNote, Mode=OneWay}" IsClosable="False" />
+            <InfoBar IsOpen="{x:Bind ViewModel.AirPlay.HasHotspotWarning, Mode=OneWay}" Severity="Warning" Title="Hotspot do PC"
+                     Message="{x:Bind ViewModel.AirPlay.HotspotWarning, Mode=OneWay}" IsClosable="False" />
         </StackPanel>
 
         <Border Grid.Row="3" CornerRadius="8" Background="{ThemeResource MbDeviceBezelBrush}" Padding="8">
@@ -148,34 +150,53 @@
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
+                                <TextBlock Text="{x:Bind ViewModel.AirPlay.NetworkHeadline, Mode=OneWay}" Margin="0,8,0,0" FontSize="20"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"
+                                           AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
 
-                            <!-- Coluna 1: o QR (passo 1) e o código (passo 3). -->
-                            <StackPanel Grid.Row="1" Spacing="20" Width="280">
-                                <StackPanel Spacing="10">
-                                    <Grid Width="280" Height="280">
-                                        <controls:QrCodeView x:Name="Qr" AutomationProperties.Name="{x:Bind ViewModel.AirPlay.QrAccessibleName, Mode=OneWay}"
-                                                             Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasQr), Mode=OneWay}" />
-                                        <Border CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="20"
-                                                Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasQr), Mode=OneWay}">
-                                            <StackPanel VerticalAlignment="Center" Spacing="8">
-                                                <FontIcon Glyph="&#xE701;" FontSize="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="Sem QR: deixe o iPhone e este PC na mesma rede Wi-Fi." TextWrapping="Wrap"
-                                                           TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                    <controls:StepLine Number="1" Text="Aponte a câmera do iPhone e toque em Conectar" />
-                                    <TextBlock Text="{x:Bind local:ScreenPage.NetworkLine(ViewModel.AirPlay.Ssid), Mode=OneWay}" FontSize="12"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="36,0,0,0"
-                                               Visibility="{x:Bind local:ScreenPage.ShowIf(ViewModel.AirPlay.Ssid), Mode=OneWay}" />
-                                </StackPanel>
+                            <!-- Coluna 1: o QR da rede (escondido até pedir) e o plano B do hotspot. -->
+                            <StackPanel Grid.Row="1" Spacing="16" Width="280">
+                                <Grid Width="280" Height="280">
+                                    <controls:QrCodeView x:Name="Qr" AutomationProperties.Name="{x:Bind ViewModel.AirPlay.QrAccessibleName, Mode=OneWay}"
+                                                         Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.ShowQr), Mode=OneWay}" />
+                                    <!-- O QR leva a senha do Wi-Fi: escondido, porque a tela pode estar sendo compartilhada. -->
+                                    <Border CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="20"
+                                            Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.ShowQrPlaceholder), Mode=OneWay}">
+                                        <StackPanel VerticalAlignment="Center" Spacing="12">
+                                            <FontIcon Glyph="&#xE72E;" FontSize="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="O QR tem a senha do Wi-Fi. Fica escondido porque a tela pode estar sendo compartilhada."
+                                                       TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Button x:Name="RevealQrButton" Content="Mostrar o QR da rede" HorizontalAlignment="Center"
+                                                    Style="{StaticResource AccentButtonStyle}" Click="RevealQr_Click" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="20"
+                                            Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasQr), Mode=OneWay}">
+                                        <StackPanel VerticalAlignment="Center" Spacing="8">
+                                            <FontIcon Glyph="&#xE701;" FontSize="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="Sem QR: no iPhone, abra Ajustes → Wi-Fi e entre na rede pelo nome." TextWrapping="Wrap"
+                                                       TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <HyperlinkButton Content="Esconder o QR" Click="HideQr_Click" HorizontalAlignment="Center"
+                                                 Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.ShowQr), Mode=OneWay}" />
 
+                                <HyperlinkButton Content="Sem Wi-Fi em comum? Usar o hotspot do PC" Click="UseHotspot_Click"
+                                                 Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.UsingHotspot), Mode=OneWay}"
+                                                 ToolTipService.ToolTip="O PC cria a rede. A imagem pode travar: a placa Wi-Fi divide o rádio." />
+                                <HyperlinkButton Content="Voltar para a mesma rede" Click="UseSameNetwork_Click"
+                                                 Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.UsingHotspot), Mode=OneWay}" />
+
+                                <!-- Só se o motor ainda mandar código (desde a 3.33.1 ele sobe sem). -->
                                 <Border CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="16,12">
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="16,12"
+                                        Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasPin), Mode=OneWay}">
                                     <StackPanel Spacing="6">
-                                        <controls:StepLine Number="3" Text="Digite o código" />
+                                        <TextBlock Text="Se o iPhone pedir, digite o código" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock Text="{x:Bind ViewModel.AirPlay.PinDisplay, Mode=OneWay}" FontFamily="Consolas" FontSize="44"
                                                    FontWeight="SemiBold" HorizontalAlignment="Center" IsTextSelectionEnabled="True"
                                                    Foreground="{ThemeResource MbAccentTextBrush}"
@@ -189,9 +210,8 @@
                                 <controls:GuideCarousel x:Name="Carousel"
                                                         Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}" />
                                 <StackPanel Spacing="14" Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}">
-                                    <controls:StepLine Number="1" Text="Aponte a câmera do iPhone para o QR e toque em Conectar" />
+                                    <controls:StepLine Number="1" Text="{x:Bind ViewModel.AirPlay.NetworkStep, Mode=OneWay}" />
                                     <controls:StepLine Number="2" Text="Central de Controle → Espelhar Tela → Mo baile" />
-                                    <controls:StepLine Number="3" Text="Digite o código que aparece aqui" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Click="BuildGuide_Click" IsEnabled="{x:Bind ViewModel.CanBuildGuide, Mode=OneWay}"

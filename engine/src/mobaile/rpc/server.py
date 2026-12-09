@@ -1575,8 +1575,8 @@ class EngineServer:
     # ----------------------------------------------------------------- airplay
 
     def airplay_start(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Liga o receptor AirPlay (UxPlay) com PIN novo. Idempotente para o mesmo nome."""
-        return self.airplay.start(str(params.get("name") or "Mo baile"))
+        """Liga o receptor AirPlay (UxPlay); `pin: true` pede código na tela. Idempotente."""
+        return self.airplay.start(str(params.get("name") or "Mo baile"), pin=bool(params.get("pin", False)))
 
     def airplay_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
         self.airplay.stop()

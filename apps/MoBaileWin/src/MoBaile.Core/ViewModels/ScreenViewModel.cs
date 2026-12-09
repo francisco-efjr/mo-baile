@@ -370,8 +370,10 @@ public sealed class ScreenViewModel : PageViewModel
 
         if (wireless)
         {
-            await StopViewAsync().ConfigureAwait(true);
+            // Para o stream do cabo sempre, mesmo que esta tela não saiba dele (subindo,
+            // ou ligado antes): sem aparelho na sessão, o motor reclamaria a cada quadro.
             SetWirelessFlag(true);
+            await StopCableStreamAsync().ConfigureAwait(true);
             await AirPlay.StartAsync().ConfigureAwait(true);
             return;
         }
@@ -381,6 +383,21 @@ public sealed class ScreenViewModel : PageViewModel
         {
             await StartCoreAsync(android: false).ConfigureAwait(true);
         }
+    }
+
+    private async Task StopCableStreamAsync()
+    {
+        var mode = Mode;
+        IsStreaming = false;
+        Mode = ScreenMode.None;
+        LiveFps = 0;
+        if (mode == ScreenMode.Scrcpy)
+        {
+            EmbedHost?.Detach();
+            await GuardAsync(() => Session.CallAsync("scrcpy.stop")).ConfigureAwait(true);
+        }
+
+        await GuardAsync(() => Session.CallAsync("stream.stop")).ConfigureAwait(true);
     }
 
     private async Task LeaveWirelessAsync()
@@ -647,9 +664,9 @@ public sealed class ScreenViewModel : PageViewModel
             return;
         }
 
-        if (HasError)
+        if (HasError || IsWireless)
         {
-            return;
+            return; // no sem fio a imagem é do receptor AirPlay: nada de stream.start
         }
 
         await GuardAsync(async () =>
@@ -657,6 +674,13 @@ public sealed class ScreenViewModel : PageViewModel
             var started = await Session.CallAsync<StreamStarted>(
                 "stream.start",
                 new Dictionary<string, object?> { ["fps"] = Fps, ["max_width"] = MaxWidth }).ConfigureAwait(true);
+            if (IsWireless)
+            {
+                // Trocou para o sem fio enquanto o stream subia: desfaz.
+                await Session.CallAsync("stream.stop").ConfigureAwait(true);
+                return;
+            }
+
             Source = started.Source;
             Mode = ScreenMode.Frames;
             IsStreaming = true;

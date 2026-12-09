@@ -55,6 +55,7 @@ public sealed partial class ScreenPage : Page
         ViewModel.PropertyChanged += OnViewModelChanged;
         ViewModel.AirPlay.PropertyChanged += OnAirPlayChanged;
         ViewModel.AirPlay.Hotspot ??= new HotspotService();
+        ViewModel.AirPlay.NetworkReader ??= new WifiProfileReader();
         ViewModel.AirPlay.GuideStore ??= new AirPlayGuideStore(GuideDirectory);
         Carousel.ViewModel = ViewModel.AirPlay;
         Qr.Modules = ViewModel.AirPlay.QrModules;
@@ -123,6 +124,18 @@ public sealed partial class ScreenPage : Page
         CableToggle.IsChecked = ViewModel.IsCable;
         WirelessToggle.IsChecked = ViewModel.IsWireless;
     }
+
+    private void RevealQr_Click(object sender, RoutedEventArgs e) => ViewModel.AirPlay.RevealQr();
+
+    private void HideQr_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.AirPlay.HideQr();
+        RevealQrButton.Focus(FocusState.Programmatic);
+    }
+
+    private void UseHotspot_Click(object sender, RoutedEventArgs e) => _ = ViewModel.AirPlay.UseHotspotAsync();
+
+    private void UseSameNetwork_Click(object sender, RoutedEventArgs e) => _ = ViewModel.AirPlay.UseSameNetworkAsync();
 
     private async void BuildGuide_Click(object sender, RoutedEventArgs e)
     {

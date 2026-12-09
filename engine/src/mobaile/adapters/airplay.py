@@ -1,4 +1,4 @@
-"""Receptor AirPlay: a tela do iPhone sem cabo (3.33.0).
+"""Receptor AirPlay: a tela do iPhone sem cabo (3.33.0; sem PIN desde 3.33.1).
 
 O Mo baile vira um destino do Espelhar Tela do iPhone. Quem recebe é o UxPlay
 (GPL-3.0), que roda como programa à parte, como o pymobiledevice3 e o
@@ -8,13 +8,18 @@ O que a Apple documenta e o motor segue (guia de implantação do AirPlay):
 
 - a descoberta é por Bonjour (`_airplay._tcp` e `_raop._tcp`) na mesma
   sub-rede; no Windows, o Bonjour (dnssd.dll) precisa estar instalado;
-- em rede aberta, código na tela: o receptor sempre sobe com PIN de 4
-  dígitos (`-pin`), novo a cada vez, e só quem vê o Mo baile conecta;
+- sem código na tela por padrão (3.33.1): o UxPlay 1.73.7 recusa a prova
+  de PIN do iOS 27 ("client_proof_len 20 invalid") e o iPhone pede o código
+  sem fim. Quem entra é quem está na mesma rede Wi-Fi (com senha). O PIN
+  continua disponível com `pin=True` para quando o UxPlay corrigir;
 - portas fixas (`-p`: TCP 7000, 7001 e 7100; UDP 6000, 6001 e 7011), para o
   Firewall do Windows perguntar uma vez só.
 
 O UxPlay não é um receptor aprovado pela Apple (não tem o chip MFi): funciona
 por engenharia reversa, e uma versão nova do iOS pode quebrá-lo.
+
+Toda a saída do UxPlay vai para `airplay.log`, na pasta de logs do motor,
+recriado a cada início: é o que mostra por que um iPhone não conectou.
 
 A janela de vídeo é do próprio UxPlay e só aparece quando o iPhone começa a
 espelhar; o app do Windows a pendura na Tela do aparelho, como faz com o
@@ -98,8 +103,19 @@ def dns_sd_available() -> bool:
     return sistema.is_file()
 
 
-def build_command(uxplay: str, name: str, pin: str) -> list[str]:
-    return [uxplay, "-n", name, "-nh", "-pin", pin, "-p", *VIDEO_SINK]
+def build_command(uxplay: str, name: str, pin: str | None) -> list[str]:
+    codigo = ["-pin", pin] if pin else []
+    return [uxplay, "-n", name, "-nh", *codigo, "-p", *VIDEO_SINK]
+
+
+def log_path() -> Path | None:
+    """`airplay.log` ao lado do engine.log; None se a pasta não servir."""
+    try:
+        from mobaile.security.paths import logs_dir
+
+        return logs_dir() / "airplay.log"
+    except OSError:
+        return None
 
 
 def child_env(uxplay: str) -> dict[str, str]:
@@ -150,6 +166,7 @@ class AirPlayReceiver:
         self.streaming = False
         self.client: str | None = None
         self._tail: deque[str] = deque(maxlen=TAIL_LINES)
+        self._abertas = 0  # conexões TCP abertas pelo iPhone
 
     # ------------------------------------------------------------ estado
 
@@ -183,7 +200,7 @@ class AirPlayReceiver:
 
     # ------------------------------------------------------------ ciclo
 
-    def start(self, name: str = DEFAULT_NAME) -> dict:
+    def start(self, name: str = DEFAULT_NAME, pin: bool = False) -> dict:
         from mobaile.domain.errors import EngineError, InvalidInputError
 
         nome = (name or DEFAULT_NAME).strip()
@@ -194,14 +211,14 @@ class AirPlayReceiver:
         if not dns_sd_available():
             raise EngineError("O Bonjour não está instalado. Sem ele o iPhone não acha o Mo baile no Espelhar Tela. "
                               "Instale o Bonjour (serviço da Apple) e tente de novo.")
-        if self.is_running() and nome == self.name:
+        if self.is_running() and nome == self.name and bool(self.pin) == pin:
             return self.status()
         self.stop()
-        pin = new_pin()
+        codigo = new_pin() if pin else None
         assert self.uxplay_path is not None
         try:
             proc = subprocess.Popen(
-                build_command(self.uxplay_path, nome, pin),
+                build_command(self.uxplay_path, nome, codigo),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,  # o stdin do motor é o canal JSON-RPC
@@ -214,10 +231,11 @@ class AirPlayReceiver:
         tail: deque[str] = deque(maxlen=TAIL_LINES)
         with self._lock:
             self._proc, self._tail = proc, tail
-            self.name, self.pin = nome, pin
+            self.name, self.pin = nome, codigo
+            self._abertas = 0
             self.connected = self.streaming = False
             self.client = None
-        threading.Thread(target=self._watch, args=(proc, tail), daemon=True,
+        threading.Thread(target=self._watch, args=(proc, tail, log_path()), daemon=True,
                          name="mobaile-airplay-vigia").start()
         return self.status()
 
@@ -247,18 +265,30 @@ class AirPlayReceiver:
                 continue
             if evento == "client":
                 self.client = achado.group("client").strip()
-            elif evento == "connected" and not self.connected:
-                self.connected = True
-                self.notify("airplay.connected", {"client": self.client})
+            elif evento == "connected":
+                self._abertas += 1
+                if not self.connected:
+                    self.connected = True
+                    self.notify("airplay.connected", {"client": self.client})
             elif evento == "video" and not self.streaming:
                 self.connected = self.streaming = True
                 self.notify("airplay.streaming", {"client": self.client, "pid": self.pid})
-            elif evento == "disconnected" and self.connected:
-                self.connected = self.streaming = False
-                self.notify("airplay.disconnected", {"client": self.client})
+            elif evento == "disconnected":
+                # O iPhone abre e fecha várias conexões (o pareamento fecha a
+                # dele e abre outra): só cai de vez quando não sobra nenhuma.
+                self._abertas = max(0, self._abertas - 1)
+                if self._abertas == 0 and self.connected:
+                    self.connected = self.streaming = False
+                    self.notify("airplay.disconnected", {"client": self.client})
             return
 
-    def _watch(self, proc: subprocess.Popen, tail: deque[str]) -> None:
+    def _watch(self, proc: subprocess.Popen, tail: deque[str], destino: Path | None = None) -> None:
+        arquivo = None
+        if destino is not None:
+            try:
+                arquivo = open(destino, "w", encoding="utf-8", errors="replace")  # noqa: SIM115
+            except OSError:
+                arquivo = None
         if proc.stdout is not None:
             try:
                 for bruto in iter(proc.stdout.readline, b""):
@@ -268,11 +298,22 @@ class AirPlayReceiver:
                     if not linha:
                         continue
                     tail.append(linha)
+                    if arquivo is not None:
+                        try:
+                            arquivo.write(linha + "\n")
+                            arquivo.flush()
+                        except OSError:
+                            arquivo = None
                     with self._lock:
                         meu = self._proc is proc
                     if meu:
                         self.handle_line(linha)
             except (OSError, ValueError):
+                pass
+        if arquivo is not None:
+            try:
+                arquivo.close()
+            except OSError:
                 pass
         code = proc.wait()
         with self._lock:

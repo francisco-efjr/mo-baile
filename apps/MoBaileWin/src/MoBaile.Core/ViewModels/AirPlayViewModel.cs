@@ -26,9 +26,11 @@ public enum AirPlayPhase
 /// <summary>
 /// iPhone sem cabo (AirPlay) na Tela do aparelho.
 /// <list type="number">
-/// <item><c>airplay.start {name: "Mo baile"}</c> sobe o receptor e devolve o código (PIN) e o processo.</item>
-/// <item>O hotspot do Windows é lido (nome e senha do dono, sem alterar) e ligado se estiver
-/// desligado; o QR <c>WIFI:</c> põe o iPhone nessa rede. Sem hotspot, vale a mesma rede Wi-Fi.</item>
+/// <item><c>airplay.start {name: "Mo baile"}</c> sobe o receptor e devolve o processo (o código
+/// vem nulo desde a 3.33.1; se vier, aparece).</item>
+/// <item>Padrão: a mesma rede do PC. O QR <c>WIFI:</c> é da rede Wi-Fi atual (senha do perfil
+/// salvo), escondido até o dono pedir. Plano B: o hotspot do Windows (nome e senha do dono, sem
+/// alterar), com o aviso de que a imagem pode travar.</item>
 /// <item><c>airplay.connected</c> esconde o QR ("esperando a imagem"); <c>airplay.streaming</c>
 /// prende a janela do receptor (pelo processo, a maior janela visível) na área da imagem.</item>
 /// <item><c>airplay.disconnected</c> solta a janela e volta o painel; <c>airplay.exited</c> mostra o texto do motor.</item>
@@ -52,6 +54,9 @@ public sealed class AirPlayViewModel : PageViewModel
     private string _windowTitle = DefaultWindowTitle;
     private string? _client;
     private string? _ssid;
+    private PcNetwork? _network;
+    private bool _usingHotspot;
+    private bool _qrRevealed;
     private string? _qrPayload;
     private bool[,]? _qrModules;
     private string? _hotspotNote;
@@ -152,10 +157,94 @@ public sealed class AirPlayViewModel : PageViewModel
     public string? Ssid
     {
         get => _ssid;
-        private set => SetProperty(ref _ssid, value);
+        private set
+        {
+            if (SetProperty(ref _ssid, value))
+            {
+                OnNetworkTextChanged();
+            }
+        }
     }
 
-    /// <summary>Texto do QR de Wi-Fi; nulo sem hotspot.</summary>
+    /// <summary>Lê a rede do PC e a senha do Wi-Fi salvo. Sem ele (testes, Core puro), só o texto genérico.</summary>
+    public IWifiProfileReader? NetworkReader { get; set; }
+
+    /// <summary>Rede atual do PC (Wi-Fi, cabo ou nada).</summary>
+    public PcNetwork? Network
+    {
+        get => _network;
+        private set
+        {
+            if (SetProperty(ref _network, value))
+            {
+                OnNetworkTextChanged();
+            }
+        }
+    }
+
+    /// <summary>O iPhone entra pelo hotspot do PC (plano B), e não pela mesma rede.</summary>
+    public bool UsingHotspot
+    {
+        get => _usingHotspot;
+        private set
+        {
+            if (SetProperty(ref _usingHotspot, value))
+            {
+                OnPropertyChanged(nameof(HotspotWarning));
+                OnPropertyChanged(nameof(HasHotspotWarning));
+                OnNetworkTextChanged();
+            }
+        }
+    }
+
+    public const string HotspotLagNote = "Pelo hotspot a imagem pode travar: a placa Wi-Fi do PC divide o rádio.";
+
+    public string? HotspotWarning => UsingHotspot ? HotspotLagNote : null;
+
+    public bool HasHotspotWarning => UsingHotspot;
+
+    /// <summary>O que fazer no iPhone para chegar à rede: "Conecte o iPhone ao Wi-Fi Mel".</summary>
+    public string NetworkHeadline
+    {
+        get
+        {
+            if (UsingHotspot)
+            {
+                return string.IsNullOrEmpty(Ssid) ? "Conecte o iPhone ao hotspot deste PC" : $"Conecte o iPhone ao hotspot {Ssid}";
+            }
+
+            return Network?.Kind switch
+            {
+                PcNetworkKind.Wifi when !string.IsNullOrEmpty(Network.Ssid) => $"Conecte o iPhone ao Wi-Fi {Network.Ssid}",
+                PcNetworkKind.Wired => "Conecte o iPhone ao Wi-Fi da rede do seu roteador (o PC está no cabo)",
+                _ => "Conecte o iPhone à mesma rede Wi-Fi deste PC",
+            };
+        }
+    }
+
+    /// <summary>Texto do passo 1: com QR, apontar a câmera; sem, entrar na rede pelo nome.</summary>
+    public string NetworkStep => HasQr ? "Aponte a câmera do iPhone para o QR e toque em Conectar" : NetworkHeadline;
+
+    /// <summary>QR à vista (o dono pediu para mostrar).</summary>
+    public bool QrRevealed
+    {
+        get => _qrRevealed;
+        private set
+        {
+            if (SetProperty(ref _qrRevealed, value))
+            {
+                OnPropertyChanged(nameof(ShowQr));
+                OnPropertyChanged(nameof(ShowQrPlaceholder));
+            }
+        }
+    }
+
+    public bool ShowQr => HasQr && QrRevealed;
+
+    /// <summary>Há QR, mas escondido (a tela pode estar sendo compartilhada no trabalho).</summary>
+    public bool ShowQrPlaceholder => HasQr && !QrRevealed;
+
+    /// <summary>Texto do QR de Wi-Fi; nulo quando não há senha legível nem hotspot.</summary>
     public string? QrPayload
     {
         get => _qrPayload;
@@ -164,10 +253,21 @@ public sealed class AirPlayViewModel : PageViewModel
             if (SetProperty(ref _qrPayload, value))
             {
                 QrModules = value is null ? null : WifiQr.Encode(value);
+                QrRevealed = false; // QR novo começa escondido
                 OnPropertyChanged(nameof(HasQr));
+                OnPropertyChanged(nameof(ShowQr));
+                OnPropertyChanged(nameof(ShowQrPlaceholder));
                 OnPropertyChanged(nameof(QrAccessibleName));
+                OnPropertyChanged(nameof(NetworkStep));
             }
         }
+    }
+
+    private void OnNetworkTextChanged()
+    {
+        OnPropertyChanged(nameof(NetworkHeadline));
+        OnPropertyChanged(nameof(NetworkStep));
+        OnPropertyChanged(nameof(QrAccessibleName));
     }
 
     public bool[,]? QrModules
@@ -290,10 +390,11 @@ public sealed class AirPlayViewModel : PageViewModel
         _pid = started.Pid;
         _windowTitle = string.IsNullOrWhiteSpace(started.WindowTitle) ? DefaultWindowTitle : started.WindowTitle;
         OnPropertyChanged(nameof(Pid));
-        await PrepareHotspotAsync().ConfigureAwait(true);
+        // Padrão: a mesma rede do PC (no hotspot do PC o vídeo trava: o rádio é dividido).
+        await PrepareSameNetworkAsync().ConfigureAwait(true);
         if (Phase != AirPlayPhase.Starting)
         {
-            return; // parou enquanto ligava o hotspot
+            return; // parou enquanto lia a rede
         }
 
         Phase = AirPlayPhase.Waiting;
@@ -326,17 +427,94 @@ public sealed class AirPlayViewModel : PageViewModel
         }
 
         await StopHotspotIfOursAsync().ConfigureAwait(true);
+        UsingHotspot = false;
     }
 
-    private async Task PrepareHotspotAsync()
+    /// <summary>Plano B: o hotspot do PC (sem Wi-Fi em comum). Avisa que a imagem pode travar.</summary>
+    public async Task UseHotspotAsync()
+    {
+        if (UsingHotspot)
+        {
+            return;
+        }
+
+        UsingHotspot = true;
+        if (!await PrepareHotspotAsync().ConfigureAwait(true))
+        {
+            UsingHotspot = false;
+            await PrepareSameNetworkAsync(keepNote: true).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Volta para a mesma rede do PC (desliga o hotspot se foi o Mo baile que ligou).</summary>
+    public async Task UseSameNetworkAsync()
+    {
+        if (!UsingHotspot)
+        {
+            return;
+        }
+
+        await StopHotspotIfOursAsync().ConfigureAwait(true);
+        UsingHotspot = false;
+        await PrepareSameNetworkAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Mostra o QR da rede (fica escondido: a tela pode estar sendo compartilhada).</summary>
+    public void RevealQr() => QrRevealed = HasQr;
+
+    public void HideQr() => QrRevealed = false;
+
+    /// <summary>Rede atual do PC e, no Wi-Fi, o QR dela (senha do perfil salvo; rede aberta vira <c>T:nopass</c>).</summary>
+    private async Task PrepareSameNetworkAsync(bool keepNote = false)
     {
         QrPayload = null;
         Ssid = null;
+        if (!keepNote)
+        {
+            HotspotNote = null;
+        }
+
+        if (NetworkReader is not { } reader)
+        {
+            Network = new PcNetwork(PcNetworkKind.None);
+            return;
+        }
+
+        try
+        {
+            var network = await reader.GetCurrentAsync().ConfigureAwait(true);
+            Network = network;
+            if (network.Kind != PcNetworkKind.Wifi || string.IsNullOrEmpty(network.Ssid))
+            {
+                return;
+            }
+
+            Ssid = network.Ssid;
+            var secret = await reader.ReadSecretAsync(network.Ssid).ConfigureAwait(true);
+            if (secret is { Open: true })
+            {
+                QrPayload = WifiQr.Payload(network.Ssid, null);
+            }
+            else if (!string.IsNullOrEmpty(secret?.Key))
+            {
+                QrPayload = WifiQr.Payload(network.Ssid, secret.Key);
+            }
+        }
+        catch (Exception exc) when (exc is not OperationCanceledException)
+        {
+            // Sem QR: o texto com o nome da rede basta. Nada da exceção vai para a tela (pode ter a senha).
+            Network ??= new PcNetwork(PcNetworkKind.None);
+        }
+    }
+
+    /// <summary>Lê o hotspot do dono e liga se estiver desligado. Devolve se há QR do hotspot.</summary>
+    private async Task<bool> PrepareHotspotAsync()
+    {
         HotspotNote = null;
         if (Hotspot is not { } hotspot)
         {
             HotspotNote = NoHotspotNote;
-            return;
+            return false;
         }
 
         try
@@ -345,7 +523,7 @@ public sealed class AirPlayViewModel : PageViewModel
             if (!info.Capable || string.IsNullOrEmpty(info.Ssid))
             {
                 HotspotNote = NoHotspotNote;
-                return;
+                return false;
             }
 
             if (!info.IsOn)
@@ -357,10 +535,12 @@ public sealed class AirPlayViewModel : PageViewModel
 
             Ssid = info.Ssid;
             QrPayload = WifiQr.Payload(info.Ssid, info.Passphrase);
+            return true;
         }
         catch (Exception exc) when (exc is not OperationCanceledException)
         {
             HotspotNote = $"Não consegui ligar o hotspot ({exc.Message.Trim()}); use a mesma rede Wi-Fi";
+            return false;
         }
     }
 
