@@ -10,6 +10,12 @@ public interface IEmbeddedWindowHost
     /// <summary>Acha a janela pelo título e pelo processo, em até <paramref name="timeout"/>, e a prende na área da tela.</summary>
     Task<bool> AttachAsync(string windowTitle, int processId, TimeSpan timeout, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Acha a janela visível de topo do processo com <paramref name="preferredTitle"/> (ou, sem ela, a maior,
+    /// como a do receptor AirPlay), em até <paramref name="timeout"/>, e a prende na área da tela.
+    /// </summary>
+    Task<bool> AttachToProcessAsync(int processId, string? preferredTitle, TimeSpan timeout, CancellationToken cancellationToken = default);
+
     /// <summary>Solta a referência (a janela fecha com o processo).</summary>
     void Detach();
 

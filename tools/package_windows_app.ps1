@@ -36,7 +36,10 @@
 param(
     [ValidateSet('x64', 'arm64')]
     [string]$Arch = 'x64',
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    # Zip do UxPlay feito por tools\windows\build_uxplay.ps1 (padrão: build\uxplay\uxplay-win-<arch>.zip).
+    [string]$AirPlayZip,
+    [switch]$SkipAirPlay
 )
 
 $ErrorActionPreference = 'Stop'
@@ -169,6 +172,31 @@ foreach ($tool in @($androidManifest.ferramentas | Where-Object { $_.arch -eq $A
     # Origem conferida: o verify-windows compara com o manifesto.
     @{ nome = $tool.nome; versao = $tool.versao; arch = $tool.arch; sha256 = $tool.sha256 } |
         ConvertTo-Json | Set-Content -Path (Join-Path $alvo 'origem.json') -Encoding utf8
+}
+
+Step "Receptor AirPlay (tools\windows\airplay-tools.json, $Arch)"
+# iPhone sem cabo (3.33.0): o UxPlay (GPL-3.0) compilado do código-fonte fixado
+# por build_uxplay.ps1. Vai em tools\airplay\uxplay e roda como programa à parte.
+$airplayManifest = Get-Content (Join-Path $Root 'tools\windows\airplay-tools.json') -Raw -Encoding utf8 | ConvertFrom-Json
+if ($SkipAirPlay -or ($airplayManifest.arch -notcontains $Arch)) {
+    Write-Host "  AirPlay fora deste pacote ($Arch)."
+} else {
+    if (-not $AirPlayZip) { $AirPlayZip = Join-Path $Root ($airplayManifest.zip_padrao -replace '\{arch\}', $Arch) }
+    if (-not (Test-Path $AirPlayZip)) {
+        throw "Zip do UxPlay não encontrado em $AirPlayZip. Rode: pwsh tools\windows\build_uxplay.ps1 -OutZip `"$AirPlayZip`" (ou passe -SkipAirPlay)."
+    }
+    $airplayDir = Join-Path $Out $airplayManifest.destino
+    if (Test-Path $airplayDir) { Remove-Item $airplayDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $airplayDir | Out-Null
+    Expand-Archive -Path $AirPlayZip -DestinationPath $airplayDir -Force
+    $uxDir = Join-Path $airplayDir 'uxplay'
+    $source = Get-Content (Join-Path $uxDir 'SOURCE.txt') -Raw -Encoding utf8
+    if ($source -notmatch [regex]::Escape($airplayManifest.commit)) {
+        throw "O UxPlay do zip não vem do commit $($airplayManifest.commit) (SOURCE.txt)."
+    }
+    @{ nome = $airplayManifest.nome; versao = $airplayManifest.versao; commit = $airplayManifest.commit; arch = $Arch
+       sha256_zip = (Get-FileHash -Algorithm SHA256 $AirPlayZip).Hash.ToLowerInvariant() } |
+        ConvertTo-Json | Set-Content -Path (Join-Path $uxDir 'origem.json') -Encoding utf8
 }
 
 Step 'Motor, guias e scripts'

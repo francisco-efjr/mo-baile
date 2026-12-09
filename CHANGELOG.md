@@ -5,6 +5,36 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.33.0] - 2026-12-08
+
+### Adicionado
+
+- **iPhone sem cabo pelo AirPlay.** Na Tela do aparelho, com o iPhone
+  escolhido, a fonte "Sem fio (AirPlay)" faz do Mo baile um destino do
+  Espelhar Tela. O receptor é o UxPlay 1.73.7 (GPL-3.0), compilado do
+  código-fonte fixado e rodando como programa à parte, com PIN de 4 dígitos
+  novo a cada vez e portas fixas (TCP 7000, 7001, 7100; UDP 6000, 6001, 7011).
+  A imagem do iPhone aparece dentro da janela, como a do Android pelo scrcpy.
+- **QR do Wi-Fi do hotspot.** O app liga o hotspot do Windows sem mudar a sua
+  configuração e mostra um QR que o iPhone lê pela câmera para entrar na rede
+  do PC, mais o PIN em destaque. Assim o AirPlay funciona mesmo em rede de
+  empresa, que costuma bloquear o Bonjour entre aparelhos.
+- **Guia com a tela real do seu iPhone.** "Montar o guia com o meu iPhone"
+  captura, uma vez pelo cabo, a Central de Controle, a lista do Espelhar Tela
+  e a tela do código; você marca onde tocar. Depois o guia mostra cada tela com
+  um anel pulsando no ponto certo, que passa de um passo para o outro.
+- Motor: `airplay.start`, `airplay.stop`, `airplay.status`,
+  `ios_screen.snapshot` e as notificações `airplay.connected`,
+  `airplay.streaming`, `airplay.disconnected` e `airplay.exited`.
+
+### Observações
+
+- Segundo a Apple, receptores AirPlay aprovados usam o chip MFi. O UxPlay não
+  tem esse chip e funciona por engenharia reversa: uma versão nova do iOS pode
+  quebrá-lo. iPhones gerenciados pela empresa podem ter os destinos de AirPlay
+  restritos.
+- Precisa do Bonjour instalado no Windows. Por enquanto, só no Windows x64.
+
 ## [3.32.0] - 2026-12-08
 
 ### Adicionado

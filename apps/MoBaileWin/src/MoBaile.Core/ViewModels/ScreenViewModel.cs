@@ -68,8 +68,21 @@ public sealed class ScreenViewModel : PageViewModel
         : base(session)
     {
         _home = home;
-        StartCommand = new AsyncRelayCommand(StartAsync, () => !IsStreaming && !NoDeviceForOs);
-        StopCommand = new AsyncRelayCommand(StopAsync, () => IsStreaming && !NoDeviceForOs);
+        AirPlay = new AirPlayViewModel(session);
+        StartCommand = new AsyncRelayCommand(StartAsync, () => IsWireless ? !AirPlay.IsActive : !IsStreaming && !NoDeviceForOs);
+        StopCommand = new AsyncRelayCommand(StopAsync, () => IsWireless ? AirPlay.IsActive : IsStreaming && !NoDeviceForOs);
+        AirPlay.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AirPlayViewModel.Phase) or nameof(AirPlayViewModel.Client))
+            {
+                OnPropertyChanged(nameof(DeviceLine));
+                OnPropertyChanged(nameof(ShowAirPlayPanel));
+                OnPropertyChanged(nameof(IsAirPlayConnecting));
+                OnPropertyChanged(nameof(IsEmbedded));
+                StartCommand.NotifyCanExecuteChanged();
+                StopCommand.NotifyCanExecuteChanged();
+            }
+        };
         RefreshDevicesCommand = new AsyncRelayCommand(RefreshDevicesAsync);
         _selectedOs = MirrorViewModel.IsIos(session.Platform) ? Ios : Android;
         if (home is not null)
@@ -171,6 +184,11 @@ public sealed class ScreenViewModel : PageViewModel
             return;
         }
 
+        if (IsWireless)
+        {
+            await LeaveWirelessAsync().ConfigureAwait(true);
+        }
+
         _selectedOs = os;
         OnPropertyChanged(nameof(SelectedOs));
         OnPropertyChanged(nameof(IsAndroidOs));
@@ -198,6 +216,11 @@ public sealed class ScreenViewModel : PageViewModel
     public async Task SelectDeviceAsync(DeviceChoice choice)
     {
         ArgumentNullException.ThrowIfNull(choice);
+        if (IsWireless)
+        {
+            await LeaveWirelessAsync().ConfigureAwait(true);
+        }
+
         SetSelectedSilently(choice);
         await StopViewAsync().ConfigureAwait(true);
         var ok = await GuardAsync(() => Session.SelectDeviceAsync(choice.Target.Platform, choice.Target.Id)).ConfigureAwait(true);
@@ -243,6 +266,8 @@ public sealed class ScreenViewModel : PageViewModel
         OnPropertyChanged(nameof(NoDeviceForOs));
         OnPropertyChanged(nameof(DeviceLine));
         OnPropertyChanged(nameof(IsAndroid));
+        OnPropertyChanged(nameof(CanBuildGuide));
+        OnPropertyChanged(nameof(CableIphone));
         StartCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
     }
@@ -252,7 +277,7 @@ public sealed class ScreenViewModel : PageViewModel
     /// sistema): a barra mostra o aviso e Ligar/Parar ficam desligados.
     /// </summary>
     public bool NoDeviceForOs =>
-        _home is not null && Devices.Count == 0 &&
+        !IsWireless && _home is not null && Devices.Count == 0 &&
         (Session.DeviceId is null || (MirrorViewModel.IsIos(Session.Platform) ? Ios : Android) != SelectedOs);
 
     /// <summary>O Início trocou o aparelho: a barra acompanha.</summary>
@@ -292,8 +317,93 @@ public sealed class ScreenViewModel : PageViewModel
         }
     }
 
-    /// <summary>Quem prende a janela do scrcpy na página. Sem ele (testes, Core puro), o scrcpy sobe mas não é preso.</summary>
-    public IEmbeddedWindowHost? EmbedHost { get; set; }
+    /// <summary>Quem prende a janela do scrcpy (ou do receptor AirPlay) na página. Sem ele (testes, Core puro), nada é preso.</summary>
+    public IEmbeddedWindowHost? EmbedHost
+    {
+        get => _embedHost;
+        set
+        {
+            _embedHost = value;
+            AirPlay.EmbedHost = value;
+        }
+    }
+
+    private IEmbeddedWindowHost? _embedHost;
+    private bool _wireless;
+
+    /// <summary>iPhone sem cabo (AirPlay): receptor, hotspot, QR e guia.</summary>
+    public AirPlayViewModel AirPlay { get; }
+
+    /// <summary>iPhone: "Sem fio (AirPlay)" em vez de "Pelo cabo".</summary>
+    public bool IsWireless
+    {
+        get => _wireless;
+        set => _ = SetWirelessAsync(value);
+    }
+
+    public bool IsCable
+    {
+        get => !_wireless;
+        set => _ = SetWirelessAsync(!value);
+    }
+
+    /// <summary>Painel do sem fio (QR, passos, código) à vista: modo sem fio e o iPhone ainda não conectou.</summary>
+    public bool ShowAirPlayPanel => IsWireless && AirPlay.ShowPanel;
+
+    /// <summary>O iPhone conectou e a imagem ainda não chegou ("esperando a imagem").</summary>
+    public bool IsAirPlayConnecting => IsWireless && AirPlay.IsConnecting;
+
+    /// <summary>Há iPhone por cabo para capturar as telas do guia.</summary>
+    public bool CanBuildGuide => CableIphone is not null;
+
+    /// <summary>O iPhone por cabo que o assistente do guia usa.</summary>
+    public HomeTarget? CableIphone => _home?.Targets.FirstOrDefault(t =>
+        MirrorViewModel.IsIos(t.Platform) && t.Connected && t.Kind.Equals("physical", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Troca a fonte do iPhone: cabo (stream do motor) ou sem fio (AirPlay).</summary>
+    public async Task SetWirelessAsync(bool wireless)
+    {
+        if (wireless == _wireless)
+        {
+            return;
+        }
+
+        if (wireless)
+        {
+            await StopViewAsync().ConfigureAwait(true);
+            SetWirelessFlag(true);
+            await AirPlay.StartAsync().ConfigureAwait(true);
+            return;
+        }
+
+        await LeaveWirelessAsync().ConfigureAwait(true);
+        if (HasDevice && !IsAndroid && !NoDeviceForOs)
+        {
+            await StartCoreAsync(android: false).ConfigureAwait(true);
+        }
+    }
+
+    private async Task LeaveWirelessAsync()
+    {
+        await AirPlay.StopAsync().ConfigureAwait(true);
+        SetWirelessFlag(false);
+    }
+
+    private void SetWirelessFlag(bool wireless)
+    {
+        _wireless = wireless;
+        OnPropertyChanged(nameof(IsWireless));
+        OnPropertyChanged(nameof(IsCable));
+        OnPropertyChanged(nameof(ShowAirPlayPanel));
+        OnPropertyChanged(nameof(IsAirPlayConnecting));
+        OnPropertyChanged(nameof(IsEmbedded));
+        OnPropertyChanged(nameof(NoDeviceForOs));
+        OnPropertyChanged(nameof(DeviceLine));
+        OnPropertyChanged(nameof(IsAndroid));
+        OnPropertyChanged(nameof(FpsLine));
+        StartCommand.NotifyCanExecuteChanged();
+        StopCommand.NotifyCanExecuteChanged();
+    }
 
     /// <summary>Quadro novo pronto (thread da interface). A tela troca a imagem.</summary>
     public event Action<MirrorFrame>? FrameReady;
@@ -307,6 +417,11 @@ public sealed class ScreenViewModel : PageViewModel
     {
         get
         {
+            if (IsWireless)
+            {
+                return AirPlay.StatusLine;
+            }
+
             if (NoDeviceForOs)
             {
                 return EmptyOsLine!;
@@ -336,8 +451,8 @@ public sealed class ScreenViewModel : PageViewModel
         }
     }
 
-    /// <summary>O scrcpy está na área da imagem (a imagem do quadro fica escondida).</summary>
-    public bool IsEmbedded => Mode == ScreenMode.Scrcpy;
+    /// <summary>A área da imagem é de uma janela presa (scrcpy ou receptor AirPlay) ou do painel sem fio: a imagem do quadro fica escondida.</summary>
+    public bool IsEmbedded => Mode == ScreenMode.Scrcpy || IsWireless;
 
     public bool IsStreaming
     {
@@ -383,7 +498,7 @@ public sealed class ScreenViewModel : PageViewModel
         }
     }
 
-    public string FpsLine => Mode == ScreenMode.Scrcpy && IsStreaming
+    public string FpsLine => IsWireless ? string.Empty : Mode == ScreenMode.Scrcpy && IsStreaming
         ? $"scrcpy · {ScrcpyFps} fps"
         : IsStreaming || LiveFps > 0
             ? string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"{LiveFps:0.#} fps")
@@ -435,18 +550,42 @@ public sealed class ScreenViewModel : PageViewModel
     public bool HasScrcpyNote => !string.IsNullOrEmpty(ScrcpyNote);
 
     /// <summary>A tela abriu: liga sozinha se há aparelho escolhido.</summary>
-    public Task OnShownAsync() => HasDevice && !IsStreaming ? StartAsync() : Task.CompletedTask;
+    public Task OnShownAsync()
+    {
+        AirPlay.ReloadGuide();
+        if (IsWireless)
+        {
+            return AirPlay.IsActive ? Task.CompletedTask : AirPlay.StartAsync();
+        }
+
+        return HasDevice && !IsStreaming ? StartAsync() : Task.CompletedTask;
+    }
 
     /// <summary>Saiu da tela: para o scrcpy ou o stream (o Espelho liga o dele quando precisar).</summary>
     public Task OnHiddenAsync()
     {
         EmbedHost?.SetVisible(false);
+        if (IsWireless)
+        {
+            return AirPlay.IsActive || AirPlay.WeStartedHotspot ? AirPlay.StopAsync() : Task.CompletedTask;
+        }
+
         return IsStreaming ? StopAsync() : Task.CompletedTask;
     }
 
     /// <summary>Janela minimizada: esconde o scrcpy, ou o motor para de capturar.</summary>
     public Task SetVisibleAsync(bool visible)
     {
+        if (IsWireless)
+        {
+            if (AirPlay.IsStreaming)
+            {
+                EmbedHost?.SetVisible(visible);
+            }
+
+            return Task.CompletedTask;
+        }
+
         if (!IsStreaming)
         {
             return Task.CompletedTask;
@@ -480,6 +619,11 @@ public sealed class ScreenViewModel : PageViewModel
 
     private Task StartAsync()
     {
+        if (IsWireless)
+        {
+            return AirPlay.StartAsync();
+        }
+
         if (Session.DeviceId is null)
         {
             Error = "Escolha um aparelho no Início para ver a tela dele.";
@@ -563,7 +707,9 @@ public sealed class ScreenViewModel : PageViewModel
         return handled;
     }
 
-    private Task StopAsync() => GuardAsync(async () =>
+    private Task StopAsync() => IsWireless ? AirPlay.StopAsync() : StopCoreAsync();
+
+    private Task StopCoreAsync() => GuardAsync(async () =>
     {
         var mode = Mode;
         IsStreaming = false;

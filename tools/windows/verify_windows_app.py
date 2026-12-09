@@ -91,6 +91,26 @@ def android_tools(pacote: Path) -> str:
     return ", ".join(resumos)
 
 
+def airplay_tools(pacote: Path) -> str:
+    """UxPlay (3.33.0) do commit fixado em airplay-tools.json. Ausente: só no arm64."""
+    manifesto = json.loads((ROOT / "tools" / "windows" / "airplay-tools.json").read_text(encoding="utf-8"))
+    pasta = pacote / Path(manifesto["destino"].replace("\\", "/")) / "uxplay"
+    if not pasta.is_dir():
+        return "AirPlay fora do pacote"
+    origem_arq = pasta / "origem.json"
+    if not origem_arq.is_file():
+        raise SystemExit(f"FALHA: uxplay: {origem_arq} não existe")
+    origem = json.loads(origem_arq.read_text(encoding="utf-8-sig"))
+    if origem.get("commit") != manifesto["commit"]:
+        raise SystemExit(f"FALHA: uxplay: commit {origem.get('commit')} difere do airplay-tools.json")
+    for essencial in manifesto["essenciais"]:
+        if not (pasta / Path(essencial.replace("\\", "/"))).is_file():
+            raise SystemExit(f"FALHA: uxplay: {essencial} faltando em {pasta}")
+    if manifesto["commit"] not in (pasta / "SOURCE.txt").read_text(encoding="utf-8", errors="replace"):
+        raise SystemExit("FALHA: uxplay: SOURCE.txt não cita o commit fixado")
+    return f"UxPlay {origem['versao']} ({origem['arch']})"
+
+
 def pymobiledevice3_pin() -> str:
     for linha in (ROOT / "tools" / "windows" / "requirements-embed.txt").read_text(encoding="utf-8").splitlines():
         if linha.startswith("pymobiledevice3=="):
@@ -165,7 +185,7 @@ def main(argv: list[str]) -> int:
         raise SystemExit(f"FALHA: motor embutido difere do engine/src: {diferentes}")
 
     ferramentas = ios_tools(pacote)
-    android = android_tools(pacote)
+    android = android_tools(pacote) + ", " + airplay_tools(pacote)
 
     python = pacote / "engine" / "python" / "python.exe"
     if not python.is_file():

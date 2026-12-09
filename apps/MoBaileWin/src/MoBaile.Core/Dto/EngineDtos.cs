@@ -495,3 +495,58 @@ public sealed record ScrcpyExited
     public string? DeviceId { get; init; }
     public string Message { get; init; } = string.Empty;
 }
+
+/// <summary>Resposta do <c>airplay.start</c>: o receptor AirPlay (sem fio) do iPhone.</summary>
+public sealed record AirPlayStarted
+{
+    public bool Available { get; init; } = true;
+    public System.Text.Json.JsonElement? Bonjour { get; init; }
+    public bool Running { get; init; }
+    public bool Connected { get; init; }
+    public bool Streaming { get; init; }
+    public string? Client { get; init; }
+
+    /// <summary>Título da janela de vídeo do receptor ("Direct3D11 renderer" no UxPlay).</summary>
+    public string? WindowTitle { get; init; }
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Código que o iPhone pede na primeira conexão (texto: pode ter zero à esquerda).</summary>
+    public System.Text.Json.JsonElement? Pin { get; init; }
+
+    /// <summary>O código como texto, venha ele como texto ou número.</summary>
+    public string? PinText => Pin is { } pin && pin.ValueKind is not (System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined)
+        ? MoBaile.Core.Engine.EngineJson.Display(pin)
+        : null;
+
+    public int Pid { get; init; }
+    public System.Text.Json.JsonElement? Ports { get; init; }
+}
+
+/// <summary>Notificação <c>airplay.connected</c>.</summary>
+public sealed record AirPlayConnected
+{
+    public string? Client { get; init; }
+}
+
+/// <summary>Notificação <c>airplay.streaming</c>: o vídeo começou e a janela do receptor existe.</summary>
+public sealed record AirPlayStreaming
+{
+    public string? Client { get; init; }
+    public string? WindowTitle { get; init; }
+    public int Pid { get; init; }
+}
+
+/// <summary>Notificação <c>airplay.exited</c>: o receptor fechou sozinho.</summary>
+public sealed record AirPlayExited
+{
+    public string Message { get; init; } = string.Empty;
+}
+
+/// <summary>Resposta do <c>ios_screen.snapshot</c>: uma captura do iPhone por cabo.</summary>
+public sealed record IosSnapshot
+{
+    public string Format { get; init; } = "png";
+    public string ImageBase64 { get; init; } = string.Empty;
+    public int Width { get; init; }
+    public int Height { get; init; }
+}

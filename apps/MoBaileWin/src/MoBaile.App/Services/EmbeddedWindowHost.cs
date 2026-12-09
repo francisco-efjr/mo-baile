@@ -80,6 +80,55 @@ internal sealed partial class EmbeddedWindowHost : IEmbeddedWindowHost
             return false;
         }
 
+        Embed(found);
+        AppLog.Write($"scrcpy preso na janela (hwnd 0x{found.ToInt64():X}, pid {processId}).");
+        return true;
+    }
+
+    public async Task<bool> AttachToProcessAsync(int processId, string? preferredTitle, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        Detach();
+        var deadline = DateTime.UtcNow + timeout;
+        var found = IntPtr.Zero;
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // A janela de vídeo pelo título ("Direct3D11 renderer" no UxPlay); na
+            // segunda metade do prazo, qualquer janela visível do processo (a maior).
+            if (!string.IsNullOrEmpty(preferredTitle))
+            {
+                found = FindTopLevel(preferredTitle, processId);
+                if (found != IntPtr.Zero && !IsWindowVisible(found))
+                {
+                    found = IntPtr.Zero;
+                }
+            }
+
+            if (found == IntPtr.Zero && (string.IsNullOrEmpty(preferredTitle) || DateTime.UtcNow > deadline - (timeout / 2)))
+            {
+                found = FindLargestVisible(processId);
+            }
+            if (found != IntPtr.Zero)
+            {
+                break;
+            }
+
+            await Task.Delay(100, cancellationToken).ConfigureAwait(true);
+        }
+
+        if (found == IntPtr.Zero)
+        {
+            AppLog.Write($"Janela do processo {processId} não apareceu em {timeout.TotalSeconds:0} s ({CountWindowsOf(processId)} janela(s), nenhuma visível).");
+            return false;
+        }
+
+        Embed(found);
+        AppLog.Write($"Janela do processo {processId} presa (hwnd 0x{found.ToInt64():X}).");
+        return true;
+    }
+
+    private void Embed(IntPtr found)
+    {
         var style = GetWindowLongPtrW(found, GWL_STYLE).ToInt64();
         style &= ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
         style |= WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
@@ -91,9 +140,51 @@ internal sealed partial class EmbeddedWindowHost : IEmbeddedWindowHost
         _child = found;
         _lastRect = (-1, -1, -1, -1);
         UpdateBounds(force: true);
-        AppLog.Write($"scrcpy preso na janela (hwnd 0x{found.ToInt64():X}, pid {processId}).");
-        return true;
     }
+
+    /// <summary>A maior janela de topo visível do processo (o receptor AirPlay não tem título fixo).</summary>
+    private static IntPtr FindLargestVisible(int processId)
+    {
+        var best = IntPtr.Zero;
+        long bestArea = 0;
+        EnumWindowsProc callback = (hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid != (uint)processId || !IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out var rect))
+            {
+                return true;
+            }
+
+            long area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
+            if (area > bestArea)
+            {
+                bestArea = area;
+                best = hwnd;
+            }
+
+            return true;
+        };
+        EnumWindows(callback, IntPtr.Zero);
+        GC.KeepAlive(callback);
+        return best;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
 
     public void Detach()
     {

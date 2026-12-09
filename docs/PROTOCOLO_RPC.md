@@ -33,6 +33,10 @@ Mensagem sem `id`, empurrada pelo motor. A interface não faz polling.
 | `stream.settled` | A tela parou de mudar. É o momento certo de reler a hierarquia |
 | `stream.error` | `{device_id, message}`: o espelho não consegue mais ler a tela (3.31.0). Hoje só a tela do iPhone sem WebDriverAgent avisa assim, por exemplo com o Modo de desenvolvedor desligado ou o cabo solto. O texto já diz o que fazer |
 | `scrcpy.exited` | `{device_id, message}`: o scrcpy fechou sem `scrcpy.stop` (cabo solto, depuração não autorizada). O texto já diz o que fazer (3.32.0) |
+| `airplay.connected` | `{client}`: um iPhone abriu conexão com o receptor AirPlay (3.33.0); `client` é o nome do aparelho quando o UxPlay o informa, senão nulo |
+| `airplay.streaming` | `{client, pid}`: o vídeo do Espelhar Tela começou. Só agora existe a janela de vídeo do receptor (do processo `pid`), que o app pendura na Tela do aparelho |
+| `airplay.disconnected` | `{client}`: o iPhone parou de espelhar ou saiu da rede. O receptor continua no ar, com o mesmo PIN |
+| `airplay.exited` | `{message}`: o receptor fechou sem `airplay.stop` (Bonjour ausente, portas ocupadas). O texto já diz o que fazer |
 | `proxy.event` | Uma requisição HTTP foi observada |
 | `analytics.event` | Um evento de tagueamento foi capturado |
 | `device.changed` | Um alvo foi conectado ou desconectado. `device_id` nulo significa que sumiu. Não é emitida pela escolha manual (`session.select_device`) nem ao ligar o vigia com um alvo já escolhido: só a chegada e a saída de um alvo geram a notificação (3.5.2) |
@@ -253,6 +257,10 @@ Métodos com `"progress": true` no contrato emitem, enquanto trabalham:
 | `scrcpy.start` | `fps`, `max_size`, `title`, `always_on_top`, `control` (padrão `true`; `false` só mostra a tela, com `--no-control`), `embed` (3.32.0: janela sem borda, fora da tela, sem ficar por cima e com título único `MoBaile-scrcpy-…`, para o app do Windows pendurar dentro da Tela do aparelho) | inicia janela nativa a 60 FPS com baixíssima latência. Devolve `{started, running, device_id, embed, control}` e, quando sobe, `pid` e `window_title`. Usa o mesmo adb do motor. No Windows, o scrcpy do pacote (`tools\android\scrcpy`) vem antes do instalado |
 | `scrcpy.stop` | — | encerra o espelhamento scrcpy |
 | `scrcpy.status` | — | `{available, running}` |
+| `airplay.start` | `name` (padrão `Mo baile`; até 40 letras, números, espaço, ponto ou hífen) | liga o receptor AirPlay (UxPlay, programa à parte) com um PIN de 4 dígitos novo e portas fixas (TCP 7000, 7001, 7100; UDP 6000, 6001, 7011). Devolve `{available, bonjour, running, connected, streaming, client, name, pin, pid, ports}`. Idempotente para o mesmo nome. Sem UxPlay ou sem Bonjour (Windows): erro com o que instalar (3.33.0) |
+| `airplay.stop` | — | encerra o receptor e a árvore de processos. Devolve `{stopped, running}`. Idempotente |
+| `airplay.status` | — | mesmo formato do `airplay.start`; `pin` é nulo com o receptor parado |
+| `ios_screen.snapshot` | `device_id` (opcional; padrão o iPhone da sessão, que precisa ser físico, de cabo) | uma imagem real da tela, pelo mesmo filho do pymobiledevice3 do espelho: `{format: "png", image_base64, width, height, device_id}`. Leva de 5 a 20 s (abre o túnel). Usada pelo guia do AirPlay (3.33.0) |
 
 ### Rede e tagueamento
 

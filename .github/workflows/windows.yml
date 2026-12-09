@@ -104,6 +104,32 @@ jobs:
       # v16.15.3) das releases fixas em tools/windows/ios-tools.json, cada um
       # conferido pelo SHA-256 dali, para tools\ios. O verify confere os
       # hashes de novo dentro do pacote. O serviço da Apple não vai junto.
+      # iPhone sem cabo (3.33.0): o UxPlay (GPL-3.0) não publica binário para
+      # Windows; compilamos do commit fixado em tools/windows/build_uxplay.sh
+      # (MSYS2 UCRT64) e guardamos o zip em cache pela versão do script.
+      - name: MSYS2 para compilar o UxPlay
+        if: matrix.arch == 'x64'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-cc
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libplist mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-libav
+      - name: Cache do UxPlay
+        if: matrix.arch == 'x64'
+        id: uxplay
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/uxplay/uxplay-win-x64.zip
+          key: uxplay-x64-${{ hashFiles('tools/windows/build_uxplay.sh', 'tools/windows/build_uxplay.ps1', 'tools/windows/airplay-tools.json') }}
+      - name: Compilar o UxPlay
+        if: matrix.arch == 'x64' && steps.uxplay.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./tools/windows/build_uxplay.ps1 -OutZip build/uxplay/uxplay-win-x64.zip
       - name: Empacotar e conferir
         shell: pwsh
         run: ./tools/package_windows_app.ps1 -Arch ${{ matrix.arch }} -SkipTests
@@ -131,6 +157,18 @@ jobs:
           $saida = (& (Join-Path $dir.FullName 'tools\android\scrcpy\scrcpy.exe') --version 2>&1) -join ' '
           if ($saida -notmatch [regex]::Escape("scrcpy $versao")) { throw "scrcpy não respondeu a versão $versao (saída: $saida)" }
           Write-Host "scrcpy $versao de pé no pacote."
+      - name: UxPlay do pacote responde
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Where-Object Name -like 'MoBaile-*-windows-x64' | Select-Object -First 1
+          $ux = Join-Path $dir.FullName 'tools\airplay\uxplay'
+          $env:PATH = "$env:SystemRoot\System32"
+          $env:GST_PLUGIN_SYSTEM_PATH = Join-Path $ux 'lib\gstreamer-1.0'
+          $env:GST_PLUGIN_PATH = $env:GST_PLUGIN_SYSTEM_PATH
+          $saida = (& (Join-Path $ux 'uxplay.exe') -v 2>&1) -join ' '
+          if ($LASTEXITCODE -ne 0 -or $saida -notmatch '1\.73') { throw "uxplay -v falhou (saída: $saida)" }
+          Write-Host "UxPlay de pé no pacote: $saida"
       - name: Abrir o app e conferir que a janela sobe
         if: matrix.arch == 'x64'
         shell: pwsh

@@ -99,6 +99,64 @@ def write_message(stream: BinaryIO, tipo: bytes, corpo: bytes) -> None:
     stream.flush()
 
 
+SNAPSHOT_TIMEOUT_S = 40.0
+
+
+def snapshot_command(udid: str) -> list[str]:
+    return [sys.executable, "-m", MODULE, "snapshot", udid]
+
+
+def snapshot(udid: str, timeout: float = SNAPSHOT_TIMEOUT_S,
+             command: Callable[[str], list[str]] = snapshot_command) -> bytes:
+    """Uma imagem da tela do iPhone (PNG), pelo mesmo filho do espelho.
+
+    Usada pelo guia do AirPlay (3.33.0): o dono abre cada tela no iPhone e o
+    Mo baile guarda a imagem real. O túnel leva alguns segundos para abrir.
+    """
+    if not ios_device_log.is_available():
+        raise AdapterError("pymobiledevice3 nao esta instalado.", detail=ios_device_log.INSTALL_HINT)
+    device = validate_device_id(udid)
+    proc = subprocess.Popen(
+        command(device), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        env=ios_device_log._child_env(), **compat.new_process_group_kwargs(),
+    )
+    compat.track_process_group(proc)
+    resultado: dict[str, Any] = {}
+
+    def ler() -> None:
+        try:
+            while True:
+                msg = read_message(proc.stdout)  # type: ignore[arg-type]
+                if msg is None:
+                    return
+                tipo, corpo = msg
+                if tipo == b"F":
+                    resultado["png"] = corpo
+                    return
+                if tipo == b"S":
+                    dados = json.loads(corpo.decode("utf-8", "replace") or "{}")
+                    if dados.get("error"):
+                        resultado["erro"] = str(dados["error"])
+                        return
+        except (OSError, ValueError) as exc:
+            resultado["erro"] = str(exc)
+
+    leitor = threading.Thread(target=ler, daemon=True, name="mobaile-ios-foto")
+    leitor.start()
+    leitor.join(timeout)
+    _stop_child(proc)
+    if proc.stdout:
+        try:
+            proc.stdout.close()
+        except (OSError, ValueError, RuntimeError):
+            pass
+    if "png" in resultado:
+        return resultado["png"]
+    if "erro" in resultado:
+        raise AdapterError(resultado["erro"])
+    raise AdapterError("O iPhone nao entregou a imagem da tela a tempo. Confira o cabo e se ele esta desbloqueado.")
+
+
 class IOSScreenCapture:
     """Mantem o filho que captura a tela e guarda a imagem mais recente."""
 
@@ -259,7 +317,7 @@ async def _montar_ddi(provider: Any) -> None:
         logging.getLogger(MODULE).debug("auto_mount: %r", exc)
 
 
-async def _stream(udid: str, interval: float, out: BinaryIO) -> None:
+async def _stream(udid: str, interval: float, out: BinaryIO, once: bool = False) -> None:
     from contextlib import AsyncExitStack
 
     from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
@@ -275,6 +333,8 @@ async def _stream(udid: str, interval: float, out: BinaryIO) -> None:
             inicio = time.monotonic()
             png = await shot.get_screenshot()
             write_message(out, b"F", bytes(png))
+            if once:
+                return
             resto = interval - (time.monotonic() - inicio)
             if resto > 0:
                 await asyncio.sleep(resto)
@@ -286,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("stream")
     st.add_argument("udid")
     st.add_argument("--interval", type=float, default=DEFAULT_INTERVAL_S)
+    snap = sub.add_parser("snapshot")
+    snap.add_argument("udid")
     args = parser.parse_args(argv)
     out = sys.stdout.buffer
 
@@ -296,7 +358,10 @@ def main(argv: list[str] | None = None) -> int:
     ios_device_log.use_selector_loop_on_windows()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     try:
-        asyncio.run(_stream(args.udid, max(0.0, args.interval), out))
+        if args.command == "snapshot":
+            asyncio.run(_stream(args.udid, 0.0, out, once=True))
+        else:
+            asyncio.run(_stream(args.udid, max(0.0, args.interval), out))
     except KeyboardInterrupt:
         return 0
     except (BrokenPipeError, OSError) as exc:

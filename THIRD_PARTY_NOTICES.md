@@ -62,6 +62,35 @@ cada um sob a própria licença. Nenhum deles é modificado pelo Mo baile.
 - Roda como programa à parte: o motor só o lança e lê a saída dele.
 - Código-fonte: <https://github.com/Genymobile/scrcpy>.
 
+## iPhone sem cabo: receptor AirPlay (3.33.0)
+
+### UxPlay
+
+- Licença: **GPL-3.0**. Copyright dos autores do UxPlay (FDH2/UxPlay) e do
+  RPiPlay, de onde ele vem.
+- Versão e origem: compilado a partir do código-fonte da tag fixada em
+  `tools/windows/airplay-tools.json` por `tools/windows/build_uxplay.sh`
+  (MSYS2 UCRT64). O pacote leva `SOURCE.txt` com a tag, o commit e as versões
+  dos pacotes do MSYS2, e o `LICENSE` original. As bibliotecas que vão junto
+  (GStreamer, FFmpeg, GLib, libplist, OpenSSL e outras) seguem cada uma a sua
+  licença (LGPL, Apache, MIT).
+- Roda como programa à parte: o motor só o lança, lê a saída e o encerra.
+  Nenhum código do UxPlay é importado no Mo baile (MIT).
+- Não é um receptor aprovado pela Apple (não tem o chip MFi): funciona por
+  engenharia reversa do protocolo.
+- O anúncio no Bonjour usa o serviço Bonjour da Apple instalado no Windows,
+  que não vai no pacote.
+- Código-fonte: <https://github.com/FDH2/UxPlay>.
+
+### QRCoder
+
+- Licença: **MIT**. Copyright (c) 2013-2018 Raffael Herrmann e
+  colaboradores.
+- Versão: 1.6.0, pacote NuGet `QRCoder`, usado pelo `MoBaile.Core` para gerar
+  o QR da rede Wi-Fi no painel do iPhone sem fio (só a matriz de módulos; o
+  desenho é do app).
+- Código-fonte: <https://github.com/codebude/QRCoder>.
+
 ## O que não vai no pacote
 
 - **Apple Mobile Device Support** (o serviço que faz o Windows enxergar o

@@ -1,0 +1,12 @@
+{
+  "destino": "tools\\airplay",
+  "nome": "uxplay",
+  "versao": "1.73.7",
+  "tag": "v1.73.7",
+  "commit": "df67c212a433cf6dda3676dd40c097900d24e645",
+  "fonte": "https://github.com/FDH2/UxPlay",
+  "licenca": "GPL-3.0",
+  "arch": ["x64"],
+  "zip_padrao": "build\\uxplay\\uxplay-win-{arch}.zip",
+  "essenciais": ["uxplay.exe", "gst-plugin-scanner.exe", "LICENSE", "SOURCE.txt", "lib\\gstreamer-1.0\\libgstd3d11.dll", "lib\\gstreamer-1.0\\libgstlibav.dll"]
+}

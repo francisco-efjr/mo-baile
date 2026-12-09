@@ -44,7 +44,9 @@ from PIL import Image
 
 from mobaile import __version__, compat
 from mobaile.adapters import ios_device_log
+from mobaile.adapters import ios_screen as ios_screen_mod
 from mobaile.adapters.adb import ADBBridge
+from mobaile.adapters.airplay import AirPlayReceiver
 from mobaile.adapters.analytics_logcat import FirebaseAnalyticsListener
 from mobaile.adapters.android_okhttp_log import AndroidDebugNetworkCapture
 from mobaile.adapters.appium import AppiumBridge
@@ -242,6 +244,8 @@ class EngineServer:
         self.ios = IOSBridge()
         self.scrcpy = ScrcpyManager(on_exit=lambda dev, msg: self.notify(
             "scrcpy.exited", {"device_id": dev, "message": msg}))
+        # iPhone sem cabo (3.33.0): o Mo baile como destino do Espelhar Tela.
+        self.airplay = AirPlayReceiver(notify=lambda metodo, dados: self.notify(metodo, dados))
         # Ninguem drena a fila de eventos no app nativo: so o callback (K7).
         self.proxy = MobileNetworkProxy(queue_events=False)
         # Mesmo historico e mesma notificacao do proxy: para o front, e so
@@ -395,6 +399,10 @@ class EngineServer:
             "netlog.start": self.netlog_start,
             "netlog.stop": self.netlog_stop,
             "ios_pcap.start": self.ios_pcap_start,
+            "airplay.start": self.airplay_start,
+            "airplay.stop": self.airplay_stop,
+            "airplay.status": self.airplay_status,
+            "ios_screen.snapshot": self.ios_screen_snapshot,
             "ios_pcap.stop": self.ios_pcap_stop,
             "ios_pcap.summary": self.ios_pcap_summary,
             "analytics.start": self.analytics_start,
@@ -1563,6 +1571,32 @@ class EngineServer:
             "available": self.scrcpy.is_available(),
             "running": self.scrcpy.is_running(),
         }
+
+    # ----------------------------------------------------------------- airplay
+
+    def airplay_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Liga o receptor AirPlay (UxPlay) com PIN novo. Idempotente para o mesmo nome."""
+        return self.airplay.start(str(params.get("name") or "Mo baile"))
+
+    def airplay_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
+        self.airplay.stop()
+        return {"stopped": True, "running": False}
+
+    def airplay_status(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return self.airplay.status()
+
+    def ios_screen_snapshot(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Uma imagem real da tela do iPhone de cabo (guia do AirPlay)."""
+        device = params.get("device_id")
+        if not device:
+            sessao = self._sessao()
+            if sessao.platform is not Platform.IOS or not is_physical_udid(sessao.device_id):
+                raise InvalidInputError("Escolha um iPhone ligado pelo cabo para capturar a tela.")
+            device = sessao.device_id
+        png = ios_screen_mod.snapshot(str(device))
+        image = Image.open(io.BytesIO(png))
+        return {"format": "png", "image_base64": base64.b64encode(png).decode("ascii"),
+                "width": image.size[0], "height": image.size[1], "device_id": device}
 
     # ------------------------------------------------------------------ proxy
 
@@ -3099,6 +3133,11 @@ class EngineServer:
             logger.exception("Falha ao parar a execucao do projeto no encerramento.")
         self.stream_stop({})
         self.devices_watch_stop({})
+        try:
+            self.airplay.stop()
+            self.scrcpy.stop_mirror()
+        except Exception:
+            logger.exception("Falha ao parar o AirPlay ou o scrcpy no encerramento.")
         sessao = self._sessao()
         try:
             # Deixar o aparelho com proxy apontando para porta morta o deixaria

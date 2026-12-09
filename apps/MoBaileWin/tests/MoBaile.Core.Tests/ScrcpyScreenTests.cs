@@ -28,6 +28,12 @@ public sealed class ScrcpyScreenTests
             return Task.FromResult(Result);
         }
 
+        public Task<bool> AttachToProcessAsync(int processId, string? preferredTitle, TimeSpan timeout, CancellationToken cancellationToken = default)
+        {
+            Attached.Add((string.Empty, processId));
+            return Task.FromResult(Result);
+        }
+
         public void Detach() => Detached++;
 
         public void SetVisible(bool visible) => Visible.Add(visible);

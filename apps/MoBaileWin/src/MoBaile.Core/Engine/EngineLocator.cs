@@ -68,6 +68,7 @@ public sealed class EngineLocator
             environment["MOBAILE_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "ios");
             // tools\android: o scrcpy do pacote (tools\android\scrcpy\scrcpy.exe).
             environment["MOBAILE_ANDROID_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "android");
+            environment["MOBAILE_AIRPLAY_TOOLS_DIR"] = Path.Combine(appDirectory, "tools", "airplay");
             return new EngineLaunch(bundledPython, ["-X", "utf8", "-s", "-m", "mobaile.rpc"], environment, DataDirectory, Bundled: true);
         }
 

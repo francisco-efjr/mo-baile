@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
+using MoBaile.App.Controls;
 using MoBaile.App.Services;
 using MoBaile.Core.ViewModels;
 
@@ -28,6 +29,23 @@ public sealed partial class ScreenPage : Page
 
     public static Visibility ShowWhen(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
+    public static Visibility HideWhen(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+
+    public static string FirewallNote => AirPlayViewModel.FirewallNote;
+
+    public static string NetworkLine(string? ssid) => string.IsNullOrEmpty(ssid) ? string.Empty : $"Rede: {ssid} (hotspot deste PC)";
+
+    public static string PanelSubtitle(AirPlayPhase phase) => phase switch
+    {
+        AirPlayPhase.Starting => "Ligando o receptor AirPlay e o hotspot…",
+        AirPlayPhase.Waiting => "Pronto: o iPhone já encontra o Mo baile em Espelhar Tela.",
+        _ => "Receptor desligado. Clique em Ligar para tentar de novo.",
+    };
+
+    /// <summary>Pasta do guia com as capturas do iPhone.</summary>
+    public static string GuideDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mo baile", "guia-airplay");
+
     private EmbeddedWindowHost? _host;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -35,6 +53,11 @@ public sealed partial class ScreenPage : Page
         ViewModel = ((AppViewModels)e.Parameter).Screen;
         ViewModel.FrameReady += OnFrameReady;
         ViewModel.PropertyChanged += OnViewModelChanged;
+        ViewModel.AirPlay.PropertyChanged += OnAirPlayChanged;
+        ViewModel.AirPlay.Hotspot ??= new HotspotService();
+        ViewModel.AirPlay.GuideStore ??= new AirPlayGuideStore(GuideDirectory);
+        Carousel.ViewModel = ViewModel.AirPlay;
+        Qr.Modules = ViewModel.AirPlay.QrModules;
         if (App.MainWindowInstance is { } window)
         {
             _host = new EmbeddedWindowHost(WinRT.Interop.WindowNative.GetWindowHandle(window)) { Placeholder = ScreenArea };
@@ -53,6 +76,8 @@ public sealed partial class ScreenPage : Page
     {
         ViewModel.FrameReady -= OnFrameReady;
         ViewModel.PropertyChanged -= OnViewModelChanged;
+        ViewModel.AirPlay.PropertyChanged -= OnAirPlayChanged;
+        Carousel.ViewModel = null;
         LayoutUpdated -= OnLayoutUpdated;
         _ = ViewModel.OnHiddenAsync();
         _host?.Detach();
@@ -85,19 +110,69 @@ public sealed partial class ScreenPage : Page
         IosToggle.IsChecked = ViewModel.IsIosOs;
     }
 
+    private void Cable_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsCable = true;
+        CableToggle.IsChecked = ViewModel.IsCable;
+        WirelessToggle.IsChecked = ViewModel.IsWireless;
+    }
+
+    private void Wireless_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.IsWireless = true;
+        CableToggle.IsChecked = ViewModel.IsCable;
+        WirelessToggle.IsChecked = ViewModel.IsWireless;
+    }
+
+    private async void BuildGuide_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.CableIphone is not { } iphone || ViewModel.AirPlay.GuideStore is not { } store || XamlRoot is null)
+        {
+            return;
+        }
+
+        var wizard = new GuideWizardViewModel(ViewModel.Session, store, iphone.Id);
+        wizard.Completed += guide => ViewModel.AirPlay.UseGuide(guide);
+        var dialog = new GuideWizardDialog(wizard) { XamlRoot = XamlRoot };
+        // O diálogo fica por cima da área: uma janela presa (outro processo) o cobriria.
+        _host?.SetVisible(false);
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            _host?.SetVisible(true);
+        }
+    }
+
     private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ScreenViewModel.Mode))
+        if (e.PropertyName is nameof(ScreenViewModel.Mode) or nameof(ScreenViewModel.IsWireless)
+            or nameof(ScreenViewModel.ShowAirPlayPanel) or nameof(ScreenViewModel.IsAirPlayConnecting))
         {
             ApplyMode();
         }
     }
 
-    /// <summary>Com o scrcpy na área, a imagem e o texto vazio saem do caminho.</summary>
+    private void OnAirPlayChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AirPlayViewModel.QrModules))
+        {
+            Qr.Modules = ViewModel.AirPlay.QrModules;
+        }
+    }
+
+    /// <summary>
+    /// Quem ocupa a área: o quadro, uma janela presa (scrcpy ou AirPlay), o painel
+    /// do sem fio ou o "esperando a imagem". O painel sai deslizando quando o iPhone conecta.
+    /// </summary>
     private void ApplyMode()
     {
         var embedded = ViewModel.IsEmbedded;
         ScreenImage.Visibility = embedded ? Visibility.Collapsed : Visibility.Visible;
+        Motion.Reveal(AirPlayPanel, ViewModel.ShowAirPlayPanel);
+        Motion.Reveal(AirPlayConnecting, ViewModel.IsAirPlayConnecting, offsetY: 8);
         if (embedded)
         {
             EmptyScreen.Visibility = Visibility.Collapsed;

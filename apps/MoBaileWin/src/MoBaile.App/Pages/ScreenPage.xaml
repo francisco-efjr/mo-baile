@@ -3,7 +3,8 @@
     x:Class="MoBaile.App.Pages.ScreenPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:MoBaile.App.Pages">
+    xmlns:local="using:MoBaile.App.Pages"
+    xmlns:controls="using:MoBaile.App.Controls">
 
     <Page.Resources>
         <local:PassThroughConverter x:Key="PassThrough" />
@@ -25,9 +26,10 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="0">
+            <StackPanel Orientation="Horizontal" Spacing="0" AutomationProperties.Name="Sistema">
                 <ToggleButton x:Name="AndroidToggle" Content="Android" CornerRadius="4,0,0,4" MinWidth="88"
                               IsChecked="{x:Bind ViewModel.IsAndroidOs, Mode=OneWay}" Click="Android_Click" />
                 <ToggleButton x:Name="IosToggle" Content="iPhone" CornerRadius="0,4,4,0" MinWidth="88"
@@ -42,6 +44,25 @@
                     AutomationProperties.Name="Atualizar a lista de aparelhos">
                 <FontIcon Glyph="&#xE72C;" FontSize="14" />
             </Button>
+            <!-- iPhone: de onde vem a imagem. Sem fio = receptor AirPlay do Mo baile. -->
+            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0" Margin="8,0,0,0"
+                        Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.IsIosOs), Mode=OneWay}"
+                        AutomationProperties.Name="Fonte da imagem do iPhone">
+                <ToggleButton x:Name="CableToggle" CornerRadius="4,0,0,4" Click="Cable_Click"
+                              IsChecked="{x:Bind ViewModel.IsCable, Mode=OneWay}" AutomationProperties.Name="Pelo cabo">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE88E;" FontSize="14" />
+                        <TextBlock Text="Pelo cabo" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton x:Name="WirelessToggle" CornerRadius="0,4,4,0" Click="Wireless_Click"
+                              IsChecked="{x:Bind ViewModel.IsWireless, Mode=OneWay}" AutomationProperties.Name="Sem fio (AirPlay)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xEC3F;" FontSize="14" />
+                        <TextBlock Text="Sem fio (AirPlay)" />
+                    </StackPanel>
+                </ToggleButton>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1" ColumnSpacing="8">
@@ -78,6 +99,12 @@
                      Message="{x:Bind ViewModel.StreamError, Mode=OneWay}" IsClosable="False" />
             <InfoBar IsOpen="{x:Bind ViewModel.HasScrcpyNote, Mode=OneWay}" Severity="Informational" Title="scrcpy"
                      Message="{x:Bind ViewModel.ScrcpyNote, Mode=OneWay}" IsClosable="False" />
+            <InfoBar IsOpen="{x:Bind ViewModel.AirPlay.HasError, Mode=OneWay}" Severity="Error" Title="AirPlay"
+                     Message="{x:Bind ViewModel.AirPlay.Error, Mode=OneWay}" IsClosable="False" />
+            <InfoBar IsOpen="{x:Bind ViewModel.AirPlay.HasExitMessage, Mode=OneWay}" Severity="Warning" Title="O receptor AirPlay fechou"
+                     Message="{x:Bind ViewModel.AirPlay.ExitMessage, Mode=OneWay}" IsClosable="False" />
+            <InfoBar IsOpen="{x:Bind ViewModel.AirPlay.HasHotspotNote, Mode=OneWay}" Severity="Informational" Title="Hotspot"
+                     Message="{x:Bind ViewModel.AirPlay.HotspotNote, Mode=OneWay}" IsClosable="False" />
         </StackPanel>
 
         <Border Grid.Row="3" CornerRadius="8" Background="{ThemeResource MbDeviceBezelBrush}" Padding="8">
@@ -88,6 +115,105 @@
                     <TextBlock Text="Escolha o sistema e o aparelho acima. A tela dele aparece aqui sozinha." TextWrapping="Wrap"
                                TextAlignment="Center" Foreground="#DDFFFFFF" />
                 </StackPanel>
+
+                <!-- Conectou, vídeo ainda não: o QR saiu, espera a imagem. -->
+                <StackPanel x:Name="AirPlayConnecting" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center"
+                            Spacing="12" AutomationProperties.LiveSetting="Polite">
+                    <ProgressRing IsActive="True" Width="40" Height="40" Foreground="#F389A9" />
+                    <TextBlock Text="iPhone conectado, esperando a imagem" Foreground="#DDFFFFFF" TextAlignment="Center"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                </StackPanel>
+
+                <!-- Sem fio: QR do hotspot, passos (com as capturas do iPhone, se houver guia) e o código. -->
+                <Border x:Name="AirPlayPanel" Visibility="Collapsed" CornerRadius="6"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                    <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                        <Grid Padding="32,24" ColumnSpacing="40" RowSpacing="20" MaxWidth="1080" HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.ColumnSpan="2" Spacing="4">
+                                <TextBlock Text="Espelhe o iPhone sem cabo" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ProgressRing IsActive="{x:Bind ViewModel.AirPlay.IsStarting, Mode=OneWay}" Width="16" Height="16"
+                                                  Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.IsStarting), Mode=OneWay}" />
+                                    <TextBlock Text="{x:Bind local:ScreenPage.PanelSubtitle(ViewModel.AirPlay.Phase), Mode=OneWay}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Coluna 1: o QR (passo 1) e o código (passo 3). -->
+                            <StackPanel Grid.Row="1" Spacing="20" Width="280">
+                                <StackPanel Spacing="10">
+                                    <Grid Width="280" Height="280">
+                                        <controls:QrCodeView x:Name="Qr" AutomationProperties.Name="{x:Bind ViewModel.AirPlay.QrAccessibleName, Mode=OneWay}"
+                                                             Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasQr), Mode=OneWay}" />
+                                        <Border CornerRadius="12" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="20"
+                                                Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasQr), Mode=OneWay}">
+                                            <StackPanel VerticalAlignment="Center" Spacing="8">
+                                                <FontIcon Glyph="&#xE701;" FontSize="36" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <TextBlock Text="Sem QR: deixe o iPhone e este PC na mesma rede Wi-Fi." TextWrapping="Wrap"
+                                                           TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                    <controls:StepLine Number="1" Text="Aponte a câmera do iPhone e toque em Conectar" />
+                                    <TextBlock Text="{x:Bind local:ScreenPage.NetworkLine(ViewModel.AirPlay.Ssid), Mode=OneWay}" FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="36,0,0,0"
+                                               Visibility="{x:Bind local:ScreenPage.ShowIf(ViewModel.AirPlay.Ssid), Mode=OneWay}" />
+                                </StackPanel>
+
+                                <Border CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="16,12">
+                                    <StackPanel Spacing="6">
+                                        <controls:StepLine Number="3" Text="Digite o código" />
+                                        <TextBlock Text="{x:Bind ViewModel.AirPlay.PinDisplay, Mode=OneWay}" FontFamily="Consolas" FontSize="44"
+                                                   FontWeight="SemiBold" HorizontalAlignment="Center" IsTextSelectionEnabled="True"
+                                                   Foreground="{ThemeResource MbAccentTextBrush}"
+                                                   AutomationProperties.Name="{x:Bind ViewModel.AirPlay.PinAccessibleName, Mode=OneWay}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Coluna 2: o guia (capturas reais) ou os passos em texto. -->
+                            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="12" MinWidth="280">
+                                <controls:GuideCarousel x:Name="Carousel"
+                                                        Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}" />
+                                <StackPanel Spacing="14" Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}">
+                                    <controls:StepLine Number="1" Text="Aponte a câmera do iPhone para o QR e toque em Conectar" />
+                                    <controls:StepLine Number="2" Text="Central de Controle → Espelhar Tela → Mo baile" />
+                                    <controls:StepLine Number="3" Text="Digite o código que aparece aqui" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Click="BuildGuide_Click" IsEnabled="{x:Bind ViewModel.CanBuildGuide, Mode=OneWay}"
+                                            Visibility="{x:Bind local:ScreenPage.HideWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}"
+                                            ToolTipService.ToolTip="Conecte o iPhone pelo cabo: o Mo baile captura as telas dele para montar o guia">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon Glyph="&#xE722;" FontSize="14" />
+                                            <TextBlock Text="Montar o guia com o meu iPhone" />
+                                        </StackPanel>
+                                    </Button>
+                                    <HyperlinkButton Content="Refazer o guia" Click="BuildGuide_Click"
+                                                     IsEnabled="{x:Bind ViewModel.CanBuildGuide, Mode=OneWay}"
+                                                     Visibility="{x:Bind local:ScreenPage.ShowWhen(ViewModel.AirPlay.HasGuide), Mode=OneWay}"
+                                                     ToolTipService.ToolTip="Precisa do iPhone conectado pelo cabo" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{x:Bind local:ScreenPage.FirewallNote}" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </ScrollViewer>
+                </Border>
             </Grid>
         </Border>
     </Grid>

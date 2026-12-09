@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="MoBaile.App.Controls.GuideWizardDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Montar o guia com o meu iPhone"
+    CloseButtonText="Cancelar"
+    DefaultButton="None">
+
+    <!-- Para cada passo: abrir a tela no iPhone (por cabo), Capturar e clicar onde tocaria. -->
+    <Grid Width="560" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind ViewModel.StepHeader, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{x:Bind ViewModel.Step.Title, Mode=OneWay}" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock Text="{x:Bind ViewModel.Step.Prepare, Mode=OneWay}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
+            <Button Content="Capturar" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CaptureCommand}"
+                    AutomationProperties.Name="Capturar a tela do iPhone" />
+            <ProgressRing IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}" Width="20" Height="20" />
+            <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="380"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+
+        <InfoBar Grid.Row="2" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="A captura não deu certo"
+                 Message="{x:Bind ViewModel.Error, Mode=OneWay}" IsClosable="False" />
+
+        <Border Grid.Row="3" CornerRadius="8" Background="{ThemeResource MbDeviceBezelBrush}" Padding="8" Height="420">
+            <Grid>
+                <TextBlock x:Name="NoShot" Text="A captura aparece aqui." HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="#DDFFFFFF" />
+                <Viewbox x:Name="ShotBox" Stretch="Uniform" Visibility="Collapsed">
+                    <Grid x:Name="Shot" PointerPressed="Shot_PointerPressed" Background="Transparent"
+                          AutomationProperties.Name="Captura do iPhone: clique onde você tocaria">
+                        <Image x:Name="ShotImage" Stretch="Fill" />
+                        <Canvas IsHitTestVisible="False">
+                            <Grid x:Name="Marker" Visibility="Collapsed">
+                                <Grid.RenderTransform>
+                                    <TranslateTransform x:Name="MarkerMove" />
+                                </Grid.RenderTransform>
+                                <Ellipse x:Name="MarkerRing" Stroke="{ThemeResource AccentFillColorDefaultBrush}" />
+                                <Ellipse x:Name="MarkerDot" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.45" />
+                            </Grid>
+                        </Canvas>
+                    </Grid>
+                </Viewbox>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="4" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Content="Voltar" Command="{x:Bind ViewModel.BackCommand}" />
+            <Button Grid.Column="1" Content="Refazer" Command="{x:Bind ViewModel.RedoCommand}"
+                    AutomationProperties.Name="Refazer a captura deste passo" />
+            <Button Grid.Column="3" Content="{x:Bind ViewModel.NextLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}"
+                    Command="{x:Bind ViewModel.NextCommand}" />
+        </Grid>
+    </Grid>
+</ContentDialog>
