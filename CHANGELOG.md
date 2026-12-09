@@ -5,6 +5,13 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.34.2] - 2026-12-09
+
+### Corrigido
+
+- Ajustes do Windows: a pasta do log do motor e das preferências usa o mesmo
+  leitor de caminho do resto do núcleo, e o teste passa também no Linux do CI.
+
 ## [3.34.1] - 2026-12-09
 
 ### Corrigido

@@ -151,10 +151,10 @@ public sealed class SettingsViewModel : PageViewModel
             var motor = Info?.LogPath ?? Session.LogPath;
             if (motor is { Length: > 0 })
             {
-                lista.Add(new("Log do motor", System.IO.Path.GetDirectoryName(motor) ?? motor, "engine.log, com as URLs redigidas."));
+                lista.Add(new("Log do motor", PathText.DirectoryName(motor) ?? motor, "engine.log, com as URLs redigidas."));
             }
 
-            lista.Add(new("Preferências", System.IO.Path.GetDirectoryName(Environment.SettingsPath) ?? Environment.SettingsPath, "settings.json com estes Ajustes."));
+            lista.Add(new("Preferências", PathText.DirectoryName(Environment.SettingsPath) ?? Environment.SettingsPath, "settings.json com estes Ajustes."));
             return lista;
         }
     }
