@@ -43,6 +43,9 @@ CAPABILITIES: tuple[str, ...] = ("cancel", "progress", "lanes")
 # - project: a aba Execucao lendo o projeto do dono (registro, analise
 #   estatica, doctor). O doctor leva ate um minuto (`pip check`); nao pode
 #   segurar consulta de ambiente nem esperar um `wda.start`.
+# - collect: coletas longas dos Logs do aparelho (arquivo de log do iPhone,
+#   bugreport do Android, copia de falhas, carga de um .jsonl grande). Levam
+#   minutos; na fila `services` obrigariam todo `stop` dela a esperar 15 min.
 LANE_INLINE = "inline"
 LANE_FAST = "fast"
 LANE_CAPTURE = "capture"
@@ -51,8 +54,9 @@ LANE_QUERY = "query"
 LANE_ENVIRONMENT = "environment"
 LANE_REPORT = "report"
 LANE_PROJECT = "project"
+LANE_COLLECT = "collect"
 WORKER_LANES: tuple[str, ...] = (
-    LANE_FAST, LANE_CAPTURE, LANE_SERVICES, LANE_QUERY, LANE_ENVIRONMENT, LANE_REPORT, LANE_PROJECT,
+    LANE_FAST, LANE_CAPTURE, LANE_SERVICES, LANE_QUERY, LANE_ENVIRONMENT, LANE_REPORT, LANE_PROJECT, LANE_COLLECT,
 )
 LANES: tuple[str, ...] = (LANE_INLINE, *WORKER_LANES)
 
@@ -226,6 +230,23 @@ METHODS: dict[str, dict[str, Any]] = {
     "run.start": _spec(LANE_SERVICES, 30),
     "run.stop": _spec(LANE_SERVICES, 60),
     "run.status": _spec(),
+    # Logs do aparelho (3.34.0). O `start` espera o filho do iPhone conectar
+    # (ate 20 s) e, se ele falhar, o go-ios (ate 8 s). Filtro, estado e
+    # limpeza so mexem no anel em memoria.
+    "devlog.start": _spec(LANE_SERVICES, 45),
+    "devlog.stop": _spec(LANE_SERVICES, 60),
+    "devlog.filter": _spec(),
+    "devlog.status": _spec(),
+    "devlog.clear": _spec(),
+    "devlog.save": _spec(LANE_QUERY, 30),
+    "devlog.load": _spec(LANE_COLLECT, 300),
+    # Lista abre o servico de falhas e faz um `stat` por arquivo.
+    "crash.list": _spec(LANE_SERVICES, 40),
+    "crash.read": _spec(LANE_QUERY, 45),
+    "crash.pull": _spec(LANE_COLLECT, 300),
+    # Coleta do arquivo de log (ate 10 min) mais a conversao (ate uns 5 min).
+    "logarchive.collect": _spec(LANE_COLLECT, 900, progress=True),
+    "bugreport.collect": _spec(LANE_COLLECT, 900, progress=True),
 }
 
 # Tudo que o motor empurra sem `id`. O teste de deriva confere esta lista contra
@@ -253,6 +274,8 @@ NOTIFICATIONS: tuple[str, ...] = (
     "run.log",
     "run.finished",
     "perf.profile",
+    "devlog.entries",
+    "devlog.stopped",
     PROGRESS,
 )
 

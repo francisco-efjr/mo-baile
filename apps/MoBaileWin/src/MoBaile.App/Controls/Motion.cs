@@ -12,10 +12,18 @@ internal static class Motion
 {
     private static readonly Windows.UI.ViewManagement.UISettings Settings = new();
 
+    /// <summary>Ajustes › Reduzir animações: corta o movimento mesmo com o Windows permitindo.</summary>
+    public static bool ForceReduced { get; set; }
+
     public static bool Enabled
     {
         get
         {
+            if (ForceReduced)
+            {
+                return false;
+            }
+
             try
             {
                 return Settings.AnimationsEnabled;

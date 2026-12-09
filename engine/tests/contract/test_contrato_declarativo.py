@@ -77,14 +77,15 @@ class TestTabelaDeMetodos(Base):
             contract.LANE_ENVIRONMENT: {"wda.start", "simulators.boot", "simulators.shutdown", "emulators.boot"},
             contract.LANE_QUERY: {"devices.list", "wda.status", "simulators.list", "emulators.list",
                                   "diagnostics.check", "setup.check", "home.summary", "analytics.ios_devices",
-                                  "airplay.status"},
+                                  "airplay.status", "devlog.save", "crash.read"},
             contract.LANE_SERVICES: {"proxy.start", "proxy.stop", "proxy.events", "proxy.clear", "proxy.diagnose",
                                      "netlog.start", "netlog.stop",
                                      "ios_pcap.start", "ios_pcap.stop", "ios_pcap.summary",
                                      "airplay.start", "airplay.stop", "ios_screen.snapshot",
                                      "analytics.start", "analytics.stop", "analytics.events", "analytics.clear",
                                      "flow.run", "flow.stop", "flow.status", "flow.maestro_run",
-                                     "recording.start", "recording.stop", "run.start", "run.stop"},
+                                     "recording.start", "recording.stop", "run.start", "run.stop",
+                                     "devlog.start", "devlog.stop", "crash.list"},
             contract.LANE_CAPTURE: {"hierarchy.dump", "screen.capture", "screen.size", "passive.start",
                                     "passive.stop"},
             contract.LANE_INLINE: {"engine.hello", "engine.shutdown"},
@@ -95,6 +96,8 @@ class TestTabelaDeMetodos(Base):
             # Aba Execucao: le o projeto do dono; o doctor leva ate um minuto.
             contract.LANE_PROJECT: {"project.open", "project.list", "project.forget", "project.inspect",
                                     "project.doctor", "project.configure", "project.trust"},
+            # Logs do aparelho: coletas de minutos, fora da fila de servicos.
+            contract.LANE_COLLECT: {"logarchive.collect", "bugreport.collect", "crash.pull", "devlog.load"},
         }
         for fila, metodos in filas.items():
             for nome in metodos:
@@ -123,7 +126,8 @@ class TestTabelaDeMetodos(Base):
         self.assertEqual(
             com_progresso,
             {"wda.start", "simulators.boot", "emulators.boot", "hierarchy.dump", "diagnostics.check",
-             "report.audit", "report.export", "report.import", "project.doctor"},
+             "report.audit", "report.export", "report.import", "project.doctor",
+             "logarchive.collect", "bugreport.collect"},
         )
 
     def test_engine_info_lista_os_mesmos_metodos(self):

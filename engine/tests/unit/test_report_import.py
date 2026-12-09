@@ -188,6 +188,45 @@ class TestImportacaoPeloServico(unittest.TestCase):
         self.assertEqual(self.ocr.lidos, [])
 
 
+class TestOcrVindoDoApp(unittest.TestCase):
+    """3.34.0: o Windows lê os prints com o OCR do sistema e manda as linhas."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.prints = self.base / "tag_reserva"
+        self.prints.mkdir()
+        for nome in ("01.png", "02.png", "03.jpg"):
+            (self.prints / nome).write_bytes(b"x")
+        self.service = ReportService(ocr=None, documents_dir=self.base / "Mo baile")
+
+    @staticmethod
+    def _linhas(card):
+        return [{"t": ln.t, "x": ln.x, "y": ln.y, "w": ln.w, "h": ln.h, "c": ln.c} for ln in card]
+
+    def test_texto_do_app_pelo_nome_gera_a_mesma_spec(self):
+        dados = {"01.PNG": self._linhas(CARD_INTERACTION), "02.png": self._linhas(CARD_CHECKOUT),
+                 str(self.prints / "03.jpg").replace("/", "\\"): self._linhas(CARD_LIST)}
+        resultado = self.service.import_prints(str(self.prints), projeto="Reserva", ocr_lines=dados)
+        self.assertEqual(resultado["spec"]["variants"], 7)
+        self.assertIsNone(resultado["spec_error"])
+
+    def test_sem_ocr_e_sem_texto_do_app_explica(self):
+        with self.assertRaises(InvalidInputError):
+            self.service.import_prints(str(self.prints))
+
+    def test_print_sem_texto_do_app_e_erro(self):
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.service.import_prints(str(self.prints), ocr_lines={"01.png": [], "02.png": []})
+        self.assertIn("03.jpg", ctx.exception.message)
+
+    def test_caixa_fora_de_zero_a_um_e_recusada(self):
+        ruim = [{"t": "evento", "x": 10, "y": 0.1, "w": 0.2, "h": 0.05}]
+        with self.assertRaises(InvalidInputError):
+            self.service.import_prints(str(self.prints), ocr_lines={"01.png": ruim, "02.png": [], "03.jpg": []})
+
+
 class TestAdapterDeOcr(unittest.TestCase):
     def test_fora_do_macos_diz_que_nao_ha_ocr(self):
         with patch("mobaile.adapters.vision_ocr.platform.system", return_value="Linux"), \

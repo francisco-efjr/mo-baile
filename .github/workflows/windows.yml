@@ -157,6 +157,19 @@ jobs:
           $saida = (& (Join-Path $dir.FullName 'tools\android\scrcpy\scrcpy.exe') --version 2>&1) -join ' '
           if ($saida -notmatch [regex]::Escape("scrcpy $versao")) { throw "scrcpy não respondeu a versão $versao (saída: $saida)" }
           Write-Host "scrcpy $versao de pé no pacote."
+      # Logs do aparelho (3.34.0): o arquivo de log do iPhone (.logarchive) é
+      # convertido em JSONL no próprio Windows pelo unifiedlog_iterator.
+      - name: unifiedlog_iterator do pacote responde
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem dist -Directory | Where-Object Name -like 'MoBaile-*-windows-x64' | Select-Object -First 1
+          $exe = Get-ChildItem (Join-Path $dir.FullName 'tools\ios\unifiedlog') -Recurse -Filter unifiedlog_iterator.exe | Select-Object -First 1
+          $saida = (& $exe.FullName --version 2>&1) -join ' '
+          if ($LASTEXITCODE -ne 0 -or $saida -notmatch '0\.7\.0') { throw "unifiedlog_iterator --version falhou (saída: $saida)" }
+          $ajuda = (& $exe.FullName --help 2>&1) -join ' '
+          if ($ajuda -notmatch 'log-archive') { throw "unifiedlog_iterator sem o modo log-archive (saída: $ajuda)" }
+          Write-Host "unifiedlog_iterator de pé no pacote: $saida"
       - name: UxPlay do pacote responde
         if: matrix.arch == 'x64'
         shell: pwsh

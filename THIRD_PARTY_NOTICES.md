@@ -62,6 +62,19 @@ cada um sob a própria licença. Nenhum deles é modificado pelo Mo baile.
 - Roda como programa à parte: o motor só o lança e lê a saída dele.
 - Código-fonte: <https://github.com/Genymobile/scrcpy>.
 
+## Logs do aparelho (3.34.0)
+
+### unifiedlog_iterator (macos-UnifiedLogs)
+
+- Licença: **Apache-2.0**. Copyright Mandiant (Google).
+- Versão: 0.7.0, asset `unifiedlog_iterator-v0.7.0-x86_64-pc-windows-msvc.zip`
+  da release <https://github.com/mandiant/macos-UnifiedLogs/releases/tag/v0.7.0>,
+  conferido pelo SHA-256 de `tools/windows/ios-tools.json`. Fica em
+  `tools\ios\unifiedlog\`, sem modificação e com o `LICENSE` original.
+- Converte o arquivo de log do iPhone (`.logarchive`) em JSONL no Windows.
+  Roda como programa à parte: o motor só o lança e lê o arquivo gerado.
+- Código-fonte: <https://github.com/mandiant/macos-UnifiedLogs>.
+
 ## iPhone sem cabo: receptor AirPlay (3.33.0)
 
 ### UxPlay

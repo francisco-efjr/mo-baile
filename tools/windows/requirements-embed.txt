@@ -7,6 +7,8 @@ urllib3==2.8.0
 idna==3.20
 certifi==2026.10.23
 charset-normalizer==3.5.2
+# Flows no formato do Maestro (flow.maestro_*, extra "maestro" do motor).
+PyYAML==6.0.4
 
 # iPhone físico por cabo no Windows. O pymobiledevice3 roda como programa à
 # parte (python -m pymobiledevice3, GPL-3.0; veja THIRD_PARTY_NOTICES). Abaixo,

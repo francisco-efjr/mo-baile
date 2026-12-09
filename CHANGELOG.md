@@ -5,6 +5,59 @@ antiga. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 e a numeração segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 A regra de quando e como subir a versão está em [docs/VERSIONAMENTO.md](docs/VERSIONAMENTO.md).
 
+## [3.34.0] - 2026-12-09
+
+O app do Windows chega perto do Mac: as telas que faltavam vieram, e os logs
+do iPhone agora saem pelo cabo, no Windows.
+
+### Adicionado
+
+- **Logs do aparelho (Windows e motor).** Log ao vivo do iPhone por cabo (sem o
+  túnel do iOS 17+, pelo serviço os_trace do lockdown) e do Android (logcat),
+  com processo, nível, subsistema e categoria. Filtros por nível, processo ou
+  PID, texto, regex e subsistema; seguir e pausar; até 100 mil linhas; salvar em
+  `.log` ou `.jsonl`. Se o pymobiledevice3 falhar, o motor usa o go-ios.
+- **Falhas.** Lista, lê e baixa os relatórios de falha do iPhone (`crash.*`) e
+  os tombstones e o buffer de crash do Android.
+- **Coletar o log completo.** O `.logarchive` do iPhone (o mesmo do `log
+  collect` do Mac) é coletado e convertido no Windows pelo `unifiedlog_iterator`
+  da Mandiant (Apache-2.0, vai no pacote com hash fixado) e abre na mesma lista
+  (`devlog.load`). No Android, `adb bugreport` com progresso.
+- **Rede HTTP no Windows:** proxy do Android, log de rede de depuração (iPhone e
+  Android), detalhe de requisição e resposta, copiar URL e cURL, exportar HAR.
+- **Execução de fluxos no Windows:** passos gravados ou um `.yaml` do Maestro,
+  com console ao vivo, estrutura do fluxo e exportação para o Maestro. O PyYAML
+  entrou no Python do app.
+- **Execução (projeto do usuário) no Windows:** abrir, inspecionar, escolher o
+  Python, diagnóstico, confirmação explícita antes de rodar, rodar e parar com
+  vídeo (Android), console e resumo.
+- **Page Objects no Windows:** árvore do projeto, editor com cores de Python,
+  salvar com confirmação, estrutura dos passos. Na Hierarquia: copiar XPath,
+  localizador ou tudo, e gravar o elemento como passo.
+- **Analytics no Windows:** escolher a origem (automático, Android ou cada
+  iPhone por cabo), copiar TSV e exportar JSON.
+- **Relatório no Windows:** editor de cards e de spec, regras por valor,
+  checklist e importação de prints com o OCR do próprio Windows.
+- **Gravação e escuta passiva do Android no Windows**, emulador que inicia pela
+  tela Início e cartão do aparelho atual.
+- **Configurações, paleta de comandos (Ctrl+K) e relato de bug no Windows.**
+
+### Mudado
+
+- `report.import` aceita `ocr_lines`: o texto já lido pelo app (o Windows usa o
+  Windows.Media.Ocr; o Mac segue no Vision).
+- No Windows, o motor acha o Python instalado (python.org, Program Files, Scoop,
+  pyenv-win; nunca o atalho da Microsoft Store) e o PyCharm em `%APPDATA%`.
+- Coletas longas (`logarchive.collect`, `bugreport.collect`, `crash.pull`,
+  `devlog.load`) correm numa faixa própria do motor, `collect`.
+
+### Corrigido
+
+- Na tela Início do Windows, um emulador desligado oferecia "Usar este
+  aparelho"; agora diz "Iniciar emulador" e o liga.
+- Teste de fluxo do Windows que falhava às vezes (o estado final mudava antes
+  das linhas).
+
 ## [3.33.1] - 2026-12-09
 
 ### Corrigido

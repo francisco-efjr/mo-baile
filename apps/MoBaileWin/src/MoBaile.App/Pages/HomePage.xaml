@@ -34,10 +34,32 @@
                 </Grid>
             </Border>
 
+            <!-- Aparelho em uso: atalhos para o que se faz com ele, como o cartão do Mac. -->
+            <Border x:Name="DeviceCard" Style="{StaticResource MbCard}" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="DeviceTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="Um clique no espelho toca no aparelho e grava o passo." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Espelhar e gravar" Style="{StaticResource AccentButtonStyle}" Tag="mirror" Click="Go_Click" />
+                        <Button Content="Gravar tela" Tag="mirror" Click="Go_Click" ToolTipService.ToolTip="A gravação fica no Espelho (só Android)" />
+                        <Button Content="Ver Rede HTTP" Tag="http-network" Click="Go_Click" />
+                        <Button Content="Escutar Analytics" Tag="analytics" Click="Go_Click" />
+                        <Button Content="Rodar fluxo" Tag="flows" Click="Go_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="Aparelhos" Style="{StaticResource MbSectionTitle}" />
-            <TextBlock Text="Nenhum aparelho Android conectado. Ligue a depuração USB no aparelho e conecte o cabo, ou abra um emulador."
+            <TextBlock Text="Nenhum aparelho conectado. No Android, ligue a depuração USB e conecte o cabo, ou abra um emulador."
                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Visibility="{x:Bind local:HomePage.NoTargets(ViewModel.HasTargets), Mode=OneWay}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Abrir emulador" Click="BootEmulator_Click" IsEnabled="{x:Bind local:HomePage.Not(ViewModel.IsBooting), Mode=OneWay}"
+                        ToolTipService.ToolTip="Liga o primeiro emulador Android (AVD) criado no Android Studio" />
+                <ProgressRing IsActive="{x:Bind ViewModel.IsBooting, Mode=OneWay}" Width="18" Height="18" />
+                <TextBlock Text="{x:Bind ViewModel.BootStatus, Mode=OneWay}" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
             <ItemsRepeater ItemsSource="{x:Bind ViewModel.Targets}">
                 <ItemsRepeater.Layout>
                     <!-- Altura mínima com folga: com 110 o botão saía cortado no
@@ -54,26 +76,53 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                    <Run Text="{x:Bind KindLabel}" /><Run Text=" · " /><Run Text="{x:Bind Id}" />
-                                </TextBlock>
-                                <Button Grid.Row="2" Content="Usar este aparelho" Style="{StaticResource AccentButtonStyle}"
-                                        VerticalAlignment="Bottom" Click="UseTarget_Click" Tag="{x:Bind}" />
+                                <TextBlock Grid.Row="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                           Text="{x:Bind local:HomePage.Detail(Platform, Kind, Running, Connected, Capabilities, BlockedBy)}" />
+                                <Button Grid.Row="2" Content="{x:Bind local:HomePage.Action(Running)}" Style="{StaticResource AccentButtonStyle}"
+                                        VerticalAlignment="Bottom" Click="UseTarget_Click" Tag="{x:Bind}"
+                                        AutomationProperties.Name="{x:Bind local:HomePage.ActionName(Name, Running)}" />
                             </Grid>
                         </Border>
                     </DataTemplate>
                 </ItemsRepeater.ItemTemplate>
             </ItemsRepeater>
 
+            <Border Style="{StaticResource MbCard}" Visibility="{x:Bind local:HomePage.NoTargets(ViewModel.HasTargets), Mode=OneWay}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Sem aparelho à mão?" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="O Relatório audita um log de eventos contra a spec dos cards do Figma, parâmetro por parâmetro. Funciona sem aparelho." />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Abrir Relatório" Tag="report" Click="Go_Click" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
             <TextBlock Text="Continuar de onde parou" Style="{StaticResource MbSectionTitle}" />
+            <TextBlock Text="Nada por aqui ainda. Grave um passo ou abra um Relatório." Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Visibility="{x:Bind local:HomePage.EmptyWhen(ViewModel.Recent.Count), Mode=OneWay}" />
             <ListView ItemsSource="{x:Bind ViewModel.Recent}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Recent_ItemClick"
-                      MaxHeight="320">
+                      MaxHeight="360" AutomationProperties.Name="Recentes">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="dto:RecentItem">
-                        <StackPanel Padding="0,6">
-                            <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="{x:Bind Subtitle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
+                        <Grid Padding="0,6" ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                                    <Run Text="{x:Bind local:HomePage.KindName(Kind)}" /><Run Text=" · " /><Run Text="{x:Bind Subtitle}" />
+                                </TextBlock>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{x:Bind local:HomePage.When(At)}" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>

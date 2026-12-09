@@ -1,12 +1,14 @@
 using System.ComponentModel;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using MoBaile.App.Pages;
 using MoBaile.App.Services;
 using MoBaile.Core.Engine;
+using MoBaile.Core.ViewModels;
 using Windows.System;
 
 namespace MoBaile.App;
@@ -22,12 +24,18 @@ public sealed partial class MainWindow : Window
     {
         ["home"] = typeof(HomePage),
         ["screen"] = typeof(ScreenPage),
+        ["device-log"] = typeof(DeviceLogPage),
         ["mirror"] = typeof(MirrorPage),
+        ["workspace"] = typeof(WorkspacePage),
         ["analytics"] = typeof(AnalyticsPage),
         ["ios-network"] = typeof(IosNetworkPage),
+        ["http-network"] = typeof(HttpNetworkPage),
+        ["flows"] = typeof(FlowRunnerPage),
+        ["execution"] = typeof(ExecutionPage),
         ["report"] = typeof(ReportPage),
         ["environment"] = typeof(EnvironmentPage),
         ["help"] = typeof(HelpPage),
+        ["settings"] = typeof(SettingsPage),
     };
 
     private EngineSession? _session;
@@ -60,7 +68,16 @@ public sealed partial class MainWindow : Window
         _session = session;
         _viewModels = viewModels;
         session.PropertyChanged += Session_PropertyChanged;
+        viewModels.DeviceLog.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DeviceLogViewModel.IsRunning))
+            {
+                DeviceLogLiveDot.Visibility = viewModels.DeviceLog.IsRunning ? Visibility.Visible : Visibility.Collapsed;
+                AutomationProperties.SetName(DeviceLogItem, viewModels.DeviceLog.IsRunning ? "Logs do aparelho, capturando" : "Logs do aparelho");
+            }
+        };
         Nav.SelectedItem = Nav.MenuItems[0];
+        AttachExtras(session);
         _ = StartEngineAsync();
     }
 
@@ -166,6 +183,33 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Salvar e fechar, fechar sem salvar ou continuar no app. Devolve se pode fechar.</summary>
+    private async Task<bool> ConfirmCloseWithUnsavedAsync(AppViewModels viewModels)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "Fechar sem salvar?",
+            Content = new TextBlock
+            {
+                Text = "O Page Object ou um arquivo aberto em Page Objects tem mudanças que não foram salvas.",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "Salvar e fechar",
+            SecondaryButtonText = "Fechar sem salvar",
+            CloseButtonText = "Cancelar",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        var answer = await dialog.ShowAsync();
+        if (answer == ContentDialogResult.Primary && !await viewModels.Workspace.SaveAllAsync())
+        {
+            NavigateTo("workspace"); // o que falhou fica à vista
+            return false;
+        }
+
+        return answer != ContentDialogResult.None;
+    }
+
     private async void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (_closed || _session is null)
@@ -175,6 +219,12 @@ public sealed partial class MainWindow : Window
 
         args.Cancel = true;
         if (_closing)
+        {
+            return;
+        }
+
+        // Page Object ou arquivo não salvo: perguntar antes de perder.
+        if (_viewModels is { HasUnsavedWork: true } && !await ConfirmCloseWithUnsavedAsync(_viewModels))
         {
             return;
         }

@@ -88,6 +88,7 @@ from mobaile.security import (
 )
 from mobaile.services import flows, maestro_flow, project_run, workspace
 from mobaile.services.codegen import CodeGenerator
+from mobaile.services.device_logs import DeviceLogService
 from mobaile.services.devices import DeviceWatcher
 from mobaile.services.diagnostics import DiagnosticsService
 from mobaile.services.hierarchy import UIHierarchyParser
@@ -258,6 +259,13 @@ class EngineServer:
         # Pacotes do iPhone por cabo (pcapd): conexoes viram `proxy.event` com protocol "pcap".
         self.ios_pcap = IOSPcapCapture(emit=self.proxy.emit_event, next_id=self.proxy.get_next_event_id)
         self.recorder = ScreenRecorder(self.adb, self.ios)
+        # Logs do aparelho (3.34.0): log ao vivo, falhas, arquivo de log e
+        # bugreport. O pymobiledevice3 so roda em processo filho (GPL).
+        self.devlog = DeviceLogService(
+            notify=lambda metodo, dados: self.notify(metodo, dados),
+            adb_path=lambda: self.adb.adb_path,
+            adb_run=lambda args, timeout: self.adb._run_cmd(args, timeout=timeout),
+        )
         self.analytics = FirebaseAnalyticsListener(adb_bridge=self.adb, queue_events=False)
         # Uma vez so: registrar a cada analytics.start duplicava cada evento
         # na UI apos parar e reiniciar a escuta.
@@ -445,6 +453,18 @@ class EngineServer:
             "run.start": self.run_start,
             "run.stop": self.run_stop,
             "run.status": self.run_status,
+            "devlog.start": self.devlog_start,
+            "devlog.stop": self.devlog_stop,
+            "devlog.filter": self.devlog_filter,
+            "devlog.status": self.devlog_status,
+            "devlog.clear": self.devlog_clear,
+            "devlog.save": self.devlog_save,
+            "devlog.load": self.devlog_load,
+            "crash.list": self.crash_list,
+            "crash.pull": self.crash_pull,
+            "crash.read": self.crash_read,
+            "logarchive.collect": self.logarchive_collect,
+            "bugreport.collect": self.bugreport_collect,
         }
 
     # -------------------------------------------------------------- transporte
@@ -1779,6 +1799,60 @@ class EngineServer:
         self.android_netlog.stop()
         return {"running": self.ios_netlog.is_running() or self.android_netlog.is_running()}
 
+    # ---- Logs do aparelho (services/device_logs.py)
+
+    def devlog_start(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Log ao vivo do aparelho da sessao. Idempotente para o mesmo aparelho."""
+        params = params if isinstance(params, dict) else {}
+        sessao = self._require_session()
+        return self.devlog.start(sessao.platform.value, sessao.device_id, params.get("filter"))
+
+    def devlog_stop(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return self.devlog.stop()
+
+    def devlog_filter(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        return self.devlog.set_filter(params.get("filter") or {})
+
+    def devlog_status(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return self.devlog.status()
+
+    def devlog_clear(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return self.devlog.clear()
+
+    def devlog_save(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        return self.devlog.save(params.get("format", "log"), params.get("only_filtered", True))
+
+    def devlog_load(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        return self.devlog.load(params.get("path"))
+
+    def crash_list(self, _params: dict[str, Any]) -> dict[str, Any]:
+        sessao = self._require_session()
+        return self.devlog.crash_list(sessao.platform.value, sessao.device_id)
+
+    def crash_pull(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        sessao = self._require_session()
+        return self.devlog.crash_pull(sessao.platform.value, sessao.device_id, params.get("paths"))
+
+    def crash_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        sessao = self._require_session()
+        return self.devlog.crash_read(sessao.platform.value, sessao.device_id, params.get("path"))
+
+    def logarchive_collect(self, params: dict[str, Any]) -> dict[str, Any]:
+        params = params if isinstance(params, dict) else {}
+        sessao = self._require_session()
+        return self.devlog.logarchive_collect(sessao.platform.value, sessao.device_id, params.get("minutes"),
+                                              progress=self._progress, check_cancelled=self._check_cancelled)
+
+    def bugreport_collect(self, _params: dict[str, Any]) -> dict[str, Any]:
+        sessao = self._require_session()
+        return self.devlog.bugreport_collect(sessao.platform.value, sessao.device_id,
+                                             progress=self._progress, check_cancelled=self._check_cancelled)
+
     # ---- ios_pcap: rede do iPhone por cabo pelo pcapd (adapters/ios_pcap.py)
 
     def ios_pcap_start(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -2685,7 +2759,7 @@ class EngineServer:
             raise InvalidInputError("platform precisa ser android ou ios.")
         return self.report.import_prints(
             params.get("prints_dir"), projeto=projeto, platform=platform, spec_path=params.get("spec_path"),
-            progress=self._progress, check_cancelled=self._check_cancelled,
+            progress=self._progress, check_cancelled=self._check_cancelled, ocr_lines=params.get("ocr_lines"),
         )
 
     def report_checklist_export(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3170,6 +3244,10 @@ class EngineServer:
         self.ios_netlog.stop()
         self.android_netlog.stop()
         self.ios_pcap.stop()
+        try:
+            self.devlog.stop()
+        except Exception:
+            logger.exception("Falha ao parar os Logs do aparelho no encerramento.")
         self.analytics.stop()
         self.scrcpy.stop_mirror()
         # Encerra apenas o servidor Appium que este processo iniciou. Um Appium

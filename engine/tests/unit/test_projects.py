@@ -478,3 +478,18 @@ class TestCandidatos:
         quebrado.write_text("#!/bin/sh\nexit 3\n")
         quebrado.chmod(0o755)
         assert projects.find_candidate_pythons([str(quebrado)]) == []
+
+
+def test_candidatos_do_windows_ignoram_a_loja_e_vem_do_mais_novo(tmp_path, monkeypatch):
+    """3.34.0: no Windows, python.org e Program Files, nunca o atalho da Store."""
+    from mobaile.services import projects
+    monkeypatch.setattr(projects.compat, "local_app_data", lambda: tmp_path / "local")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "pf"))
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.setattr(projects.Path, "home", classmethod(lambda cls: tmp_path / "casa"))
+    for pasta in ("local/Programs/Python/Python312", "local/Programs/Python/Python313", "pf/Python311"):
+        (tmp_path / pasta).mkdir(parents=True)
+    achados = projects._windows_candidate_pythons()
+    assert achados[0].endswith(os.path.join("Python313", "python.exe"))
+    assert any(a.endswith(os.path.join("Python311", "python.exe")) for a in achados)
+    assert not any("WindowsApps" in a for a in achados)

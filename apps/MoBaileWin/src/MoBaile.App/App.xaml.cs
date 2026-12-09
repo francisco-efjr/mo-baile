@@ -47,11 +47,38 @@ public sealed class AppViewModels(EngineSession session)
 {
     public HomeViewModel Home { get; } = new(session);
 
-    public MirrorViewModel Mirror { get; } = new(session);
+    /// <summary>O Page Object da sessão: o Espelho grava, a tela Page Objects mostra e salva.</summary>
+    public PageObjectState PageObjects { get; } = new();
+
+    public MirrorViewModel Mirror => _mirror ??= new(session, PageObjects);
+
+    private MirrorViewModel? _mirror;
+
+    public WorkspaceViewModel Workspace => _workspace ??= new(session, PageObjects);
+
+    private WorkspaceViewModel? _workspace;
+
+    /// <summary>Algo de Page Objects não foi salvo (sem criar a tela à toa).</summary>
+    public bool HasUnsavedWork => _workspace?.HasUnsavedChanges ?? (PageObjects.IsDirty && !PageObjects.IsEmpty);
 
     public ScreenViewModel Screen => _screen ??= new(session, Home);
 
     private ScreenViewModel? _screen;
+
+    /// <summary>Gravar a tela do Android; o vídeo vai para Documentos\Mo baile\Gravações.</summary>
+    public ScreenRecordingViewModel Recording => _recording ??= new(session)
+    {
+        RecordingsDir = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments), "Mo baile", "Gravações"),
+    };
+
+    private ScreenRecordingViewModel? _recording;
+
+    /// <summary>Escuta passiva do Android: o toque no aparelho vira passo do Page Object.</summary>
+    public PassiveListenViewModel Passive => _passive ??= new(session, PageObjects);
+
+    private PassiveListenViewModel? _passive;
+
+    public DeviceLogViewModel DeviceLog { get; } = new(session);
 
     public AnalyticsViewModel Analytics { get; } = new(session);
 

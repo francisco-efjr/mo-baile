@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MoBaile.App.Controls.ReportCardEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:MoBaile.App.Controls"
+    xmlns:vm="using:MoBaile.Core.ViewModels">
+
+    <UserControl.Resources>
+        <!-- Uma linha chave e valor: o valor tem o menu de regras; o problema aparece embaixo, no campo certo. -->
+        <DataTemplate x:Key="FieldTemplate" x:DataType="vm:FieldDraft">
+            <Grid ColumnSpacing="6" RowSpacing="2" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBox Text="{x:Bind Key, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="parâmetro"
+                         FontFamily="Consolas" FontSize="12" AutomationProperties.Name="Nome do parâmetro"
+                         ToolTipService.ToolTip="Chave a|b: basta uma das chaves atender (ex.: item_id|item_name)." />
+                <TextBox Grid.Column="1" Text="{x:Bind Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="valor esperado"
+                         FontFamily="Consolas" FontSize="12" AcceptsReturn="{x:Bind IsJson, Mode=OneWay}" TextWrapping="Wrap" MaxHeight="160"
+                         AutomationProperties.Name="{x:Bind local:ReportCardEditor.ValueName(SpokenKey), Mode=OneWay}" />
+                <DropDownButton Grid.Column="2" Padding="6,4" VerticalAlignment="Top" Tag="{x:Bind}"
+                                ToolTipService.ToolTip="Inserir uma regra no valor" AutomationProperties.Name="{x:Bind local:ReportCardEditor.RuleName(SpokenKey), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE943;" FontSize="12" />
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="RulesFlyout_Opening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Button Grid.Column="3" Padding="6,4" VerticalAlignment="Top" Style="{StaticResource SubtleButtonStyle}" Tag="{x:Bind}"
+                        Click="RemoveField_Click" ToolTipService.ToolTip="Tirar a linha" AutomationProperties.Name="{x:Bind local:ReportCardEditor.RemoveName(SpokenKey), Mode=OneWay}">
+                    <FontIcon Glyph="&#xE711;" FontSize="12" />
+                </Button>
+                <TextBlock Grid.Row="1" Text="{x:Bind KeyIssue, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource MbDangerBrush}"
+                           Visibility="{x:Bind local:ReportCardEditor.ShowWhen(HasKeyIssue), Mode=OneWay}" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="{x:Bind ValueIssue, Mode=OneWay}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{x:Bind local:ReportCardEditor.IssueBrush(ValueBlocking), Mode=OneWay}"
+                           Visibility="{x:Bind local:ReportCardEditor.ShowWhen(HasValueIssue), Mode=OneWay}" AutomationProperties.LiveSetting="Polite" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer Padding="0,0,12,0">
+        <StackPanel x:Name="Root" Spacing="12" Visibility="Collapsed">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="CardHeader" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.HeadingLevel="Level2" />
+                <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Regras dos valores"
+                        AutomationProperties.Name="Regras dos valores">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE897;" FontSize="14" />
+                        <TextBlock Text="Regras dos valores" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight">
+                            <StackPanel x:Name="RulesHelp" Width="400" Spacing="8" />
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+
+            <InfoBar x:Name="ProblemsBar" Severity="Error" Title="Corrija antes de salvar" IsClosable="False" />
+
+            <Grid ColumnSpacing="8" RowSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBox x:Name="SecaoBox" Header="Seção" TextChanged="SecaoBox_TextChanged" />
+                <TextBox x:Name="TituloBox" Grid.Column="1" Header="Título" TextChanged="TituloBox_TextChanged" />
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="2">
+                    <TextBox x:Name="EventoBox" Header="Evento" FontFamily="Consolas" TextChanged="EventoBox_TextChanged" />
+                    <TextBlock x:Name="EventoIssue" FontSize="12" Foreground="{ThemeResource MbDangerBrush}" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+            </Grid>
+
+            <StackPanel Spacing="6">
+                <Grid>
+                    <TextBlock Text="Parâmetros" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                    <Button HorizontalAlignment="Right" Click="AddParam_Click" AutomationProperties.Name="Adicionar parâmetro">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE710;" FontSize="12" />
+                            <TextBlock Text="Adicionar" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <ItemsControl x:Name="ParamsList" ItemTemplate="{StaticResource FieldTemplate}" />
+                <TextBlock x:Name="PerFlowNote" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+                <Grid>
+                    <TextBlock Text="Variações" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                    <Button HorizontalAlignment="Right" Click="AddVariation_Click" AutomationProperties.Name="Adicionar variação">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE710;" FontSize="12" />
+                            <TextBlock Text="Variação" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <ItemsControl x:Name="VariationsList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:VariationDraft">
+                            <Border CornerRadius="6" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="10" Margin="0,0,0,8">
+                                <StackPanel Spacing="4">
+                                    <Grid>
+                                        <TextBlock Text="Parâmetros que mudam nesta variação" FontSize="12" VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                                            <Button Style="{StaticResource SubtleButtonStyle}" Tag="{x:Bind}" Click="AddVariationField_Click"
+                                                    ToolTipService.ToolTip="Adicionar parâmetro à variação" AutomationProperties.Name="Adicionar parâmetro à variação">
+                                                <FontIcon Glyph="&#xE710;" FontSize="12" />
+                                            </Button>
+                                            <Button Style="{StaticResource SubtleButtonStyle}" Tag="{x:Bind}" Click="RemoveVariation_Click"
+                                                    ToolTipService.ToolTip="Tirar a variação" AutomationProperties.Name="Tirar a variação">
+                                                <FontIcon Glyph="&#xE74D;" FontSize="12" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{x:Bind Fields}" ItemTemplate="{StaticResource FieldTemplate}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+                <TextBox x:Name="ObsBox" Header="Observação" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" TextChanged="ObsBox_TextChanged" />
+                <TextBlock x:Name="ObsNote" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="A observação deste card é uma por fluxo: continua no JSON e não muda por aqui." />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

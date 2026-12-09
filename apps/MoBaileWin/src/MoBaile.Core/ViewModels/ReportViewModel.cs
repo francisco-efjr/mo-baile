@@ -25,6 +25,79 @@ public sealed class ReportViewModel : PageViewModel
     {
         AuditCommand = new AsyncRelayCommand(AuditAsync, CanAudit);
         ExportCommand = new AsyncRelayCommand(ExportAsync, () => Report is not null);
+        ExportChecklistCommand = new AsyncRelayCommand(ExportChecklistAsync, () => SpecPath is not null);
+        Editor = new ReportSpecEditorViewModel(session);
+        Inspector = new ReportCardInspectorViewModel(session);
+        Editor.SpecSaved += spec => _ = ApplyEditedSpecAsync(spec);
+        Inspector.SpecSaved += spec => _ = ApplyEditedSpecAsync(spec);
+        Import = new ReportImportViewModel(session);
+        Import.Imported += result => _ = AdoptImportedAsync(result);
+    }
+
+    /// <summary>Importar prints: OCR no app, rascunho da spec no motor.</summary>
+    public ReportImportViewModel Import { get; }
+
+    /// <summary>
+    /// O rascunho importado vira a spec aberta. Se ainda não valida (card sem evento),
+    /// abre só no editor, que mostra o card a corrigir.
+    /// </summary>
+    public async Task AdoptImportedAsync(ReportImportResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        SpecPath = result.SpecPath;
+        Spec = result.Spec;
+        Report = null;
+        Export = null;
+        Checklist = null;
+        Results.Clear();
+        Inspector.Close();
+        await Editor.LoadAsync(result.SpecPath).ConfigureAwait(true);
+    }
+
+    /// <summary>Editor da spec inteira (aba Editar spec).</summary>
+    public ReportSpecEditorViewModel Editor { get; }
+
+    /// <summary>Card de um resultado da auditoria, aberto ao lado.</summary>
+    public ReportCardInspectorViewModel Inspector { get; }
+
+    public IAsyncRelayCommand ExportChecklistCommand { get; }
+
+    private ChecklistExport? _checklist;
+
+    /// <summary>Último checklist exportado em HTML.</summary>
+    public ChecklistExport? Checklist
+    {
+        get => _checklist;
+        private set
+        {
+            if (SetProperty(ref _checklist, value))
+            {
+                OnPropertyChanged(nameof(ChecklistLine));
+            }
+        }
+    }
+
+    public string? ChecklistLine => Checklist is { } c ? $"Checklist: {c.Done} de {c.Total} conferidos · {c.Name}" : null;
+
+    /// <summary>
+    /// <c>report.checklist_export</c> da spec aberta: o .checklist.md ao lado dela (ou gerado
+    /// da spec) em HTML. Não depende de log nem de auditoria.
+    /// </summary>
+    private Task ExportChecklistAsync() => GuardAsync(async () =>
+    {
+        Checklist = await Session.CallAsync<ChecklistExport>(
+            "report.checklist_export", new Dictionary<string, object?> { ["spec_path"] = SpecPath }).ConfigureAwait(true);
+    });
+
+    /// <summary>Card ou spec gravados: o resumo muda e, se já havia auditoria, ela é refeita.</summary>
+    public async Task ApplyEditedSpecAsync(ReportSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        Spec = spec;
+        if (Report is not null && CanAudit())
+        {
+            await AuditAsync().ConfigureAwait(true);
+        }
     }
 
     public IAsyncRelayCommand AuditCommand { get; }
@@ -36,7 +109,13 @@ public sealed class ReportViewModel : PageViewModel
     public string? SpecPath
     {
         get => _specPath;
-        private set => SetProperty(ref _specPath, value);
+        private set
+        {
+            if (SetProperty(ref _specPath, value))
+            {
+                ExportChecklistCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     public string? LogPath
@@ -141,7 +220,10 @@ public sealed class ReportViewModel : PageViewModel
         Spec = spec;
         Report = null;
         Export = null;
+        Checklist = null;
         Results.Clear();
+        Inspector.Close();
+        await Editor.LoadAsync(path).ConfigureAwait(true);
     });
 
     public void UseLog(string path)

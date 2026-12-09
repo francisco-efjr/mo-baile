@@ -4,7 +4,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
+using MoBaile.App.Controls;
+using MoBaile.Core.Dto;
 using MoBaile.Core.ViewModels;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace MoBaile.App.Pages;
 
@@ -27,11 +30,27 @@ public sealed partial class MirrorPage : Page
 
     public static bool HasText(string? text) => !string.IsNullOrEmpty(text);
 
+    public static Visibility ShowWhen(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    public static Visibility HideWhen(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+
+    public static IReadOnlyList<AttributeRow> Rows(IReadOnlyList<KeyValuePair<string, string>> rows) =>
+        rows.Select(r => new AttributeRow(r.Key, r.Value)).ToList();
+
+    private sealed record StrategyOption(string Value, string Label);
+
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         ViewModel = ((AppViewModels)e.Parameter).Mirror;
+        var apps = (AppViewModels)e.Parameter;
+        CaptureBar.Attach(apps.Recording, apps.Passive);
         ViewModel.FrameReady += OnFrameReady;
         ViewModel.PropertyChanged += OnViewModelChanged;
+        ViewModel.PageObjects.PropertyChanged += OnPageObjectsChanged;
+        var options = LocatorStrategies.All.Select(s => new StrategyOption(s, LocatorStrategies.Label(s))).ToList();
+        StrategyBox.ItemsSource = options;
+        StrategyBox.SelectedItem = options.First(o => o.Value == ViewModel.PageObjects.Strategy);
+        ShowRecorded(animate: false);
         if (ViewModel.Frame is { } atual)
         {
             OnFrameReady(atual);
@@ -45,6 +64,7 @@ public sealed partial class MirrorPage : Page
     {
         ViewModel.FrameReady -= OnFrameReady;
         ViewModel.PropertyChanged -= OnViewModelChanged;
+        ViewModel.PageObjects.PropertyChanged -= OnPageObjectsChanged;
         // Fora da tela, o stream para: a Tela do aparelho liga o dela, sem disputa.
         _ = ViewModel.OnHiddenAsync();
         base.OnNavigatedFrom(e);
@@ -56,6 +76,58 @@ public sealed partial class MirrorPage : Page
         {
             UpdateHighlight();
         }
+    }
+
+    private void OnPageObjectsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PageObjectState.LastRecordedSummary))
+        {
+            ShowRecorded(animate: true);
+        }
+    }
+
+    /// <summary>O passo recém-gravado aparece embaixo do botão (sobe e aparece; sem movimento se o Windows pede).</summary>
+    private void ShowRecorded(bool animate)
+    {
+        var summary = ViewModel.PageObjects.LastRecordedSummary;
+        RecordedText.Text = summary ?? string.Empty;
+        if (animate && summary is not null)
+        {
+            RecordedNote.Visibility = Visibility.Collapsed;
+            Motion.Reveal(RecordedNote, true, offsetY: 8);
+        }
+        else
+        {
+            RecordedNote.Visibility = ShowWhen(summary is not null);
+        }
+    }
+
+    private void StrategyBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (StrategyBox.SelectedItem is StrategyOption option && ViewModel is not null)
+        {
+            ViewModel.PageObjects.Strategy = option.Value;
+        }
+    }
+
+    private void CopyXPath_Click(object sender, RoutedEventArgs e) => Copy(ViewModel.Selected?.XPath());
+
+    private void CopyLocator_Click(object sender, RoutedEventArgs e) => Copy(ViewModel.Selected?.LocatorValue());
+
+    private void CopyAll_Click(object sender, RoutedEventArgs e) => Copy(ViewModel.Selected?.AttributesText());
+
+    private void OpenPageObjects_Click(object sender, RoutedEventArgs e) => App.MainWindowInstance?.NavigateTo("workspace");
+
+    private static void Copy(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        var package = new DataPackage();
+        package.SetText(text);
+        Clipboard.SetContent(package);
     }
 
     private async void OnFrameReady(MirrorFrame frame)
@@ -128,4 +200,12 @@ public sealed partial class MirrorPage : Page
         Highlight.Height = r.Height;
         Highlight.Visibility = Visibility.Visible;
     }
+}
+
+/// <summary>Uma linha do painel de atributos ("—" quando vazio, e o nome lido pelo Narrador).</summary>
+public sealed record AttributeRow(string Key, string Value)
+{
+    public string Shown => string.IsNullOrEmpty(Value) ? "—" : Value;
+
+    public string Spoken => string.IsNullOrEmpty(Value) ? $"{Key}: vazio" : $"{Key}: {Value}";
 }

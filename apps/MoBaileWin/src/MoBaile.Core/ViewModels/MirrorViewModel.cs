@@ -37,13 +37,28 @@ public sealed class MirrorViewModel : PageViewModel
     private string? _signatureNote;
 
     public MirrorViewModel(EngineSession session)
+        : this(session, new PageObjectState())
+    {
+    }
+
+    /// <param name="pageObjects">O Page Object da sessão, o mesmo da tela Page Objects.</param>
+    public MirrorViewModel(EngineSession session, PageObjectState pageObjects)
         : base(session)
     {
+        PageObjects = pageObjects ?? throw new ArgumentNullException(nameof(pageObjects));
+        RecordSelectedCommand = new AsyncRelayCommand(RecordSelectedAsync, () => Selected?.Center() is not null && Session.DeviceId is not null);
         StartCommand = new AsyncRelayCommand(StartAsync);
         StopCommand = new AsyncRelayCommand(StopAsync);
         RefreshHierarchyCommand = new AsyncRelayCommand(RefreshHierarchyAsync);
         SendTextCommand = new AsyncRelayCommand(SendTextAsync, () => !string.IsNullOrEmpty(TextToSend));
         CancelWdaCommand = new AsyncRelayCommand(CancelWdaAsync, () => IsStartingWda);
+        session.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(EngineSession.DeviceId))
+            {
+                RecordSelectedCommand.NotifyCanExecuteChanged();
+            }
+        };
         session.NotificationOffUiThread += OnNotificationOffUi;
         session.Notification += n =>
         {
@@ -143,7 +158,51 @@ public sealed class MirrorViewModel : PageViewModel
             if (SetProperty(ref _selected, value))
             {
                 OnPropertyChanged(nameof(SelectedSummary));
+                OnPropertyChanged(nameof(HasSelected));
+                OnPropertyChanged(nameof(SelectedAttributes));
+                RecordSelectedCommand.NotifyCanExecuteChanged();
             }
+        }
+    }
+
+    public bool HasSelected => Selected is not null;
+
+    /// <summary>Atributos do elemento escolhido, na ordem do painel do Mac.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> SelectedAttributes => Selected?.AttributeRows() ?? [];
+
+    /// <summary>O Page Object da sessão (o Gravar como passo escreve nele).</summary>
+    public PageObjectState PageObjects { get; }
+
+    /// <summary>Grava o elemento escolhido como passo e toca nele (como no Mac).</summary>
+    public IAsyncRelayCommand RecordSelectedCommand { get; }
+
+    /// <summary>
+    /// <c>codegen.record</c> no centro do elemento, com a estratégia do Page Object;
+    /// o código entra nos dois editores e o toque leva o aparelho à tela seguinte.
+    /// Grava primeiro, toca depois: o motor resolve o elemento na árvore da tela atual.
+    /// </summary>
+    private async Task RecordSelectedAsync()
+    {
+        if (Selected?.Center() is not { } center)
+        {
+            return;
+        }
+
+        var recorded = await GuardAsync(async () =>
+        {
+            var result = await Session.CallAsync<CodegenRecordResult>(
+                "codegen.record",
+                new Dictionary<string, object?> { ["x"] = center.X, ["y"] = center.Y, ["strategy"] = PageObjects.Strategy }).ConfigureAwait(true);
+            PageObjects.Append(result);
+            if (result.Element is { } element)
+            {
+                Selected = element;
+            }
+        }).ConfigureAwait(true);
+        if (recorded)
+        {
+            await GuardAsync(() => Session.CallAsync(
+                "input.tap", new Dictionary<string, object?> { ["x"] = center.X, ["y"] = center.Y })).ConfigureAwait(true);
         }
     }
 

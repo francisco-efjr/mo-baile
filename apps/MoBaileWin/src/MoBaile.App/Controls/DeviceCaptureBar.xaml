@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="MoBaile.App.Controls.DeviceCaptureBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Gravar a tela e escutar os toques do Android, como no Mac (iPhone: diz por que não). -->
+    <Border Style="{StaticResource MbCard}" Padding="12,8">
+        <Grid ColumnSpacing="16" RowSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="RecordButton" Click="Record_Click" MinWidth="130" AutomationProperties.Name="Gravar a tela">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon x:Name="RecordIcon" Glyph="&#xE7C8;" FontSize="14" />
+                        <TextBlock x:Name="RecordLabel" Text="Gravar tela" />
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="ElapsedText" VerticalAlignment="Center" FontFamily="Consolas" Visibility="Collapsed"
+                           AutomationProperties.Name="Tempo de gravação" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock x:Name="RecordStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                <HyperlinkButton x:Name="OpenVideoButton" Content="Abrir vídeo" Click="OpenVideo_Click" Visibility="Collapsed" />
+                <HyperlinkButton x:Name="OpenFolderButton" Content="Abrir pasta" Click="OpenFolder_Click" Visibility="Collapsed" />
+            </StackPanel>
+
+            <ToggleButton x:Name="PassiveToggle" Grid.Row="1" Click="Passive_Click" MinWidth="130" AutomationProperties.Name="Escutar toques no aparelho"
+                          ToolTipService.ToolTip="Cada toque feito direto no aparelho vira passo do Page Object. O clique na janela do scrcpy não entra.">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE815;" FontSize="14" />
+                    <TextBlock Text="Escutar toques" />
+                </StackPanel>
+            </ToggleButton>
+            <TextBlock x:Name="PassiveStatus" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+    </Border>
+</UserControl>

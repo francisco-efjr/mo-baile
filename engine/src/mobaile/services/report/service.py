@@ -30,7 +30,15 @@ from pathlib import Path
 from typing import Any
 
 from mobaile.domain.errors import InvalidInputError
-from mobaile.domain.report import PLATFORMS, AuditReport, ParamCheck, SpecTemplate, TagEvent, VariantResult
+from mobaile.domain.report import (
+    PLATFORMS,
+    AuditReport,
+    OcrLine,
+    ParamCheck,
+    SpecTemplate,
+    TagEvent,
+    VariantResult,
+)
 from mobaile.ports import TextRecognizer
 from mobaile.security import (
     IMAGE_SUFFIXES,
@@ -446,9 +454,15 @@ class ReportService:
         spec_path: object = None,
         progress: Progress = _no_progress,
         check_cancelled: CheckCancelled = _no_check,
+        ocr_lines: object = None,
     ) -> dict[str, Any]:
-        """OCR dos prints, rascunho da spec e lista do que conferir."""
-        if self._ocr is None:
+        """OCR dos prints, rascunho da spec e lista do que conferir.
+
+        `ocr_lines` (3.34.0): o texto já lido pelo app, `{print: [{t,x,y,w,h,c}]}`
+        com a caixa de 0 a 1 e `y` do topo. É como o Windows importa: o OCR do
+        próprio sistema (Windows.Media.Ocr) no app, sem o Vision do macOS.
+        """
+        if ocr_lines is None and self._ocr is None:
             raise InvalidInputError("O OCR de prints não está disponível neste motor.")
         folder = validate_input_dir(prints_dir, label="prints")
         chosen = (platform or "android").lower()
@@ -463,8 +477,13 @@ class ReportService:
         if len(images) > MAX_PRINTS:
             raise InvalidInputError(f"{len(images)} imagens em {folder}; o limite é {MAX_PRINTS} prints por spec.")
 
-        progress(f"Lendo {len(images)} print(s) com o OCR do macOS", None)
-        lines = self._ocr.read(images)
+        if ocr_lines is not None:
+            progress(f"Usando o texto lido pelo app em {len(images)} print(s)", None)
+            lines = _given_ocr_lines(ocr_lines, images)
+        else:
+            progress(f"Lendo {len(images)} print(s) com o OCR do macOS", None)
+            assert self._ocr is not None
+            lines = self._ocr.read(images)
         check_cancelled()
         progress("Interpretando os cards", 80)
         cards = [read_card(lines.get(str(p), []), str(p)) for p in images]
@@ -689,3 +708,42 @@ def export_info(info: object) -> list[tuple[str, str]]:
         if value:
             pares.append((label, value))
     return pares
+
+
+MAX_OCR_LINES_PER_PRINT = 2000
+MAX_OCR_TEXT = 2000
+
+
+def _given_ocr_lines(raw: object, images: list[Path]) -> dict[str, list[OcrLine]]:
+    """Valida o OCR que veio do app e o casa com os prints da pasta.
+
+    A chave pode ser o caminho (sem diferença de maiúsculas, para o Windows) ou
+    só o nome do arquivo. Print sem entrada é erro: o card sairia vazio.
+    """
+    if not isinstance(raw, dict):
+        raise InvalidInputError("ocr_lines precisa ser um objeto {print: [linhas]}.")
+    por_chave: dict[str, object] = {}
+    for chave, valor in raw.items():
+        if not isinstance(chave, str):
+            raise InvalidInputError("ocr_lines: as chaves são os caminhos dos prints.")
+        por_chave[chave.replace("\\", "/").lower()] = valor
+        por_chave.setdefault(Path(chave).name.lower(), valor)
+    out: dict[str, list[OcrLine]] = {}
+    for imagem in images:
+        valor = por_chave.get(str(imagem).replace("\\", "/").lower(), por_chave.get(imagem.name.lower()))
+        if valor is None:
+            raise InvalidInputError(f"ocr_lines não traz o texto de {imagem.name}.")
+        if not isinstance(valor, list) or len(valor) > MAX_OCR_LINES_PER_PRINT:
+            raise InvalidInputError(f"ocr_lines de {imagem.name} precisa ser uma lista de até {MAX_OCR_LINES_PER_PRINT} linhas.")
+        linhas = []
+        for item in valor:
+            try:
+                linha = OcrLine(t=str(item["t"])[:MAX_OCR_TEXT], x=float(item["x"]), y=float(item["y"]),
+                                w=float(item["w"]), h=float(item["h"]), c=float(item.get("c", 1.0)))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise InvalidInputError(f"Linha de OCR inválida em {imagem.name}: use t, x, y, w, h e c.") from exc
+            if not all(0.0 <= v <= 1.0 for v in (linha.x, linha.y, linha.w, linha.h, linha.c)):
+                raise InvalidInputError(f"Linha de OCR fora de 0 a 1 em {imagem.name}: a caixa é normalizada.")
+            linhas.append(linha)
+        out[str(imagem)] = linhas
+    return out

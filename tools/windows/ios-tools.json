@@ -25,6 +25,19 @@
       "conferir": {
         "WebDriverAgentRunner-Runner.zip": "2176793538d902f6b1e61291e9997f68d306541f222ea715d256a7c6ce9d4fc5"
       }
+    },
+    {
+      "nome": "unifiedlog_iterator",
+      "versao": "0.7.0",
+      "licenca": "Apache-2.0",
+      "url": "https://github.com/mandiant/macos-UnifiedLogs/releases/download/v0.7.0/unifiedlog_iterator-v0.7.0-x86_64-pc-windows-msvc.zip",
+      "arquivo": "unifiedlog_iterator-v0.7.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "4776ac9c677ad3bdec6a0cee3e92e27308f7493a0ac4e4fedde65555eb36373d",
+      "extrair": "unifiedlog",
+      "conferir": {
+        "unifiedlog/unifiedlog_iterator-v0.7.0-x86_64-pc-windows-msvc/unifiedlog_iterator.exe": "6d165a1f0a7e79814fe288371f93bef0e6f8828d63cf3974e4c5e0dad2f1de50",
+        "unifiedlog/unifiedlog_iterator-v0.7.0-x86_64-pc-windows-msvc/LICENSE": "5b8f6e446866e3b60ceaecf19d6f7e979e4430aeb8df8364867d4f5affcffc70"
+      }
     }
   ]
 }

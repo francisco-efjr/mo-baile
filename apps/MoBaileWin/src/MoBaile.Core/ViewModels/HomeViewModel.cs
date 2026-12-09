@@ -24,6 +24,8 @@ public sealed class HomeViewModel : PageViewModel
             {
                 _ = RefreshAsync();
             }
+
+            OnBootProgress(n);
         };
     }
 
@@ -89,9 +91,111 @@ public sealed class HomeViewModel : PageViewModel
         OnPropertyChanged(nameof(HasTargets));
     });
 
-    private Task UseTargetAsync(HomeTarget? target) => target is null
-        ? Task.CompletedTask
-        : GuardAsync(() => Session.SelectDeviceAsync(target.Platform, target.Id));
+    /// <summary>
+    /// Usa um alvo ligado; um emulador desligado (AVD) é ligado pelo <c>emulators.boot</c>
+    /// e aparece como aparelho quando terminar de subir (o motor avisa <c>home.changed</c>).
+    /// </summary>
+    private Task UseTargetAsync(HomeTarget? target)
+    {
+        if (target is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return !target.Running && string.Equals(target.Platform, "android", StringComparison.OrdinalIgnoreCase)
+            ? BootEmulatorAsync(target.Id)
+            : GuardAsync(() => Session.SelectDeviceAsync(target.Platform, target.Id));
+    }
+
+    private bool _isBooting;
+    private string? _bootStatus;
+    private string? _bootToken;
+
+    /// <summary>Um emulador está subindo (o botão fica "Iniciando…").</summary>
+    public bool IsBooting
+    {
+        get => _isBooting;
+        private set => SetProperty(ref _isBooting, value);
+    }
+
+    public string? BootStatus
+    {
+        get => _bootStatus;
+        private set => SetProperty(ref _bootStatus, value);
+    }
+
+    /// <summary>Liga um AVD (<c>emulators.boot</c>); sem nome, o motor usa o primeiro.</summary>
+    public async Task BootEmulatorAsync(string? name = null)
+    {
+        if (IsBooting)
+        {
+            return;
+        }
+
+        IsBooting = true;
+        _bootToken = $"emulators.boot-{Guid.NewGuid():N}";
+        BootStatus = "Iniciando o emulador…";
+        try
+        {
+            var ok = await GuardAsync(async () =>
+            {
+                var parameters = new Dictionary<string, object?> { ["progress_token"] = _bootToken };
+                if (!string.IsNullOrEmpty(name))
+                {
+                    parameters["name"] = name;
+                }
+
+                var result = await Session.CallAsync<AvdBootResult>("emulators.boot", parameters).ConfigureAwait(true);
+                BootStatus = $"Emulador {result.Name} iniciando. Ele aparece em Aparelhos quando terminar de subir.";
+            }).ConfigureAwait(true);
+            if (!ok)
+            {
+                BootStatus = null;
+            }
+        }
+        finally
+        {
+            _bootToken = null;
+            IsBooting = false;
+        }
+    }
+
+    private void OnBootProgress(EngineNotification n)
+    {
+        if (n.Method != "$/progress" || _bootToken is not { } token)
+        {
+            return;
+        }
+
+        var progress = EngineJson.Deserialize<ProgressNotice>(n.Params);
+        if (progress.Token.ValueKind == System.Text.Json.JsonValueKind.String && progress.Token.GetString() == token
+            && !string.IsNullOrWhiteSpace(progress.Message))
+        {
+            BootStatus = progress.Message + "…";
+        }
+    }
+
+    /// <summary>
+    /// Reabrir um recente cujo arquivo sumiu: sai da lista (<c>home.forget_recent</c>).
+    /// Devolve se o arquivo ainda existe.
+    /// </summary>
+    public async Task<bool> CheckRecentAsync(RecentItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (File.Exists(item.Path) || Directory.Exists(item.Path))
+        {
+            return true;
+        }
+
+        await GuardAsync(async () =>
+        {
+            await Session.CallAsync<System.Text.Json.JsonElement>(
+                "home.forget_recent", new Dictionary<string, object?> { ["path"] = item.Path }).ConfigureAwait(true);
+            Recent.Remove(item);
+        }).ConfigureAwait(true);
+        Error = $"{item.Title} não existe mais e saiu da lista.";
+        return false;
+    }
 
     internal static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
     {

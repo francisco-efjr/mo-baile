@@ -50,6 +50,8 @@ Mensagem sem `id`, empurrada pelo motor. A interface não faz polling.
 | `run.log` | Uma linha do console da execução do projeto do dono (`run.start`): `{run_id, line}`. A linha já vem mascarada (segredos literais das configs, constantes de nome sensível dos arquivos de config, usuário e senha de URLs com o `Basic` em base64 deles, e valores das `envs` da run configuration viram `***`, também nas formas URL-encoded e com `\\` de `repr`), sem cores ANSI e cortada em 4.000 caracteres com `…`. O front guarda as últimas 5.000 (3.23.0) |
 | `run.finished` | A execução do projeto terminou: `{run_id, status, counts, exit_code, folder, video, video_warning, message, duration_s}`. Ver `run.start` (3.23.0) |
 | `perf.profile` | O perfil de desempenho efetivo mudou. Mesmo formato de `perf.status`. Ver "Perfis de desempenho" |
+| `devlog.entries` | `{entries, matched, total, dropped}`: registros novos do log do aparelho que passam no filtro atual, em lotes a cada ~250 ms e com no máximo 500 registros por lote (rajada maior sai em vários lotes seguidos). Ver "Logs do aparelho" (3.34.0) |
+| `devlog.stopped` | `{message}`: o log ao vivo parou sem `devlog.stop` (cabo solto, iPhone bloqueado, logcat caiu). O texto em pt-BR já diz o que fazer (3.34.0) |
 | `$/progress` | Andamento de um método longo. Ver "Progresso" |
 
 ## Erros
@@ -123,11 +125,12 @@ serial por domínio**. Uma chamada lenta numa fila não atrasa as outras filas.
 | `inline` | responde na própria thread de leitura, sempre em milissegundos | `engine.hello`, `engine.shutdown`, `$/cancelRequest` |
 | `fast` | interação e estado; nada ali passa de uns 2 s | o padrão: `input.*`, `stream.*`, `perf.*`, `codegen.*`, `session.*`, `devices.watch_*`, `hierarchy.element_at`, `engine.info`, `scrcpy.*`, `recording.status`, `passive.status`, `run.status`, `wda.stop` (para poder interromper um `wda.start`) |
 | `capture` | leitura de tela e árvore, que pode levar segundos, e a escuta passiva | `hierarchy.dump`, `screen.capture`, `screen.size`, `passive.start`, `passive.stop` |
-| `services` | serviços de fundo que o motor liga e desliga | `proxy.*`, `analytics.*` (menos `analytics.ios_devices`), `ios_pcap.*`, `flow.*`, `recording.start`, `recording.stop`, `run.start`, `run.stop` |
-| `query` | consultas ao ambiente, que levam segundos mas nunca minutos | `devices.list`, `wda.status`, `simulators.list`, `emulators.list`, `diagnostics.check`, `setup.check`, `home.summary`, `analytics.ios_devices` |
+| `services` | serviços de fundo que o motor liga e desliga | `proxy.*`, `analytics.*` (menos `analytics.ios_devices`), `ios_pcap.*`, `flow.*`, `recording.start`, `recording.stop`, `run.start`, `run.stop`, `devlog.start`, `devlog.stop`, `crash.list` |
+| `query` | consultas ao ambiente, que levam segundos mas nunca minutos | `devices.list`, `wda.status`, `simulators.list`, `emulators.list`, `diagnostics.check`, `setup.check`, `home.summary`, `analytics.ios_devices`, `devlog.save`, `crash.read` |
 | `environment` | preparo de ambiente, que pode levar minutos | `wda.start`, `simulators.boot`, `simulators.shutdown`, `emulators.boot` |
 | `report` | aba Relatório: ler spec e log, auditar, gravar arquivos e OCR dos prints. Não toca aparelho | `report.spec`, `report.audit`, `report.export`, `report.import`, `report.checklist_export` |
 | `project` | aba Execução lendo o projeto de automação do dono: registro, análise estática e doctor. Só o doctor roda o Python do projeto, e só depois de o dono confiar nele (3.23.0) | `project.open`, `project.list`, `project.forget`, `project.inspect`, `project.configure`, `project.trust`, `project.doctor` |
+| `collect` | coletas longas dos Logs do aparelho (minutos). Fora de `services` para nenhum `*.stop` de lá esperar 15 min atrás delas (3.34.0) | `logarchive.collect`, `bugreport.collect`, `crash.pull`, `devlog.load` |
 
 `passive.start` e `passive.stop` dividem a fila para o `stop` nunca passar na
 frente de um `start` em andamento. Como o prazo conta a fila, um pedido que
@@ -282,6 +285,50 @@ Métodos com `"progress": true` no contrato emitem, enquanto trabalham:
 | `analytics.clear` | — | limpa o histórico |
 | `analytics.ios_devices` | — | iPhones por cabo (`udid`, `name`, `ios_version`, `connection`, `problem` opcional) e `available` (pymobiledevice3 instalado) |
 
+### Logs do aparelho (3.34.0)
+
+Log do sistema do aparelho da sessão, relatórios de falha e coletas. iOS:
+iPhone físico por cabo, lido por um processo filho do pymobiledevice3
+(`os_trace_relay` e `crashreportcopymobile`, sem o túnel do iOS 17); o motor
+nunca importa a biblioteca. Se o filho não conectar, o motor tenta o go-ios do
+pacote (`ios syslog`) e devolve `source: "go_ios"`, com os campos que faltarem
+nulos. Android: `adb logcat -v threadtime` (traz as últimas 1.000 linhas do
+buffer e segue).
+
+Registro: `{seq, time ("YYYY-MM-DD HH:MM:SS.mmm", hora local), pid, tid,
+process, level, subsystem, category, tag, message}`. `level` é `debug`,
+`info`, `notice`, `warning`, `error` ou `fault`. iOS: NOTICE e USER_ACTION →
+`notice`, INFO → `info`, DEBUG → `debug`, ERROR → `error`, FAULT → `fault`.
+Android: V/D → `debug`, I → `info`, W → `warning`, E → `error`, F/A → `fault`;
+`tag` só no Android, e `process` vem do `ps` do aparelho (vazio enquanto o pid
+não foi visto).
+
+Filtro (`filter`, todos opcionais; vazio ou nulo não filtra): `min_level`,
+`process` (trecho, sem caixa), `pid`, `text` (trecho da mensagem, sem caixa),
+`regex` (na mensagem; inválida → `invalid_input`), `subsystem` (prefixo; no
+Android vale para a `tag`), `exclude` (trecho, sem caixa, que esconde o
+registro se aparecer na mensagem, no processo, no subsistema ou na tag).
+
+Anel de 100.000 registros no motor (todos, passem ou não no filtro).
+Contadores: `total` = registros recebidos desde o início ou a última limpeza;
+`matched` = quantos do anel passam no filtro atual (recalculado a cada troca
+de filtro); `dropped` = quantos já saíram do anel.
+
+| Método | Parâmetros | Resultado |
+|---|---|---|
+| `devlog.start` | `filter` (opcional) | liga o log ao vivo do aparelho da sessão. `{running, platform, device_id, source ("os_trace", "go_ios" ou "logcat"), started_at}`. Idempotente para o mesmo aparelho; outro aparelho para o anterior. Simulador iOS: `invalid_input`. Registros chegam por `devlog.entries`; queda sozinha, por `devlog.stopped` |
+| `devlog.stop` | — | `{running: false, total}`. O anel continua para filtrar e salvar |
+| `devlog.filter` | `filter` | troca o filtro sem reiniciar. `{entries (últimos ≤ 2.000 do anel que passam), matched, total}` |
+| `devlog.status` | — | `{running, platform, device_id, source, total, matched, dropped, buffer_size, filter}` |
+| `devlog.clear` | — | zera o anel e os contadores. `{cleared: true}` |
+| `devlog.save` | `format` (`log` ou `jsonl`, padrão `log`), `only_filtered` (padrão `true`) | `{path, count, bytes}` em `<logs>/aparelho/<plataforma>-<id>-<data>.<ext>`. Anel vazio (ou nada passa): `invalid_input` |
+| `devlog.load` | `path` (um `.jsonl` do conversor do `logarchive.collect` ou do `devlog.save`) | para o log ao vivo e carrega o arquivo no anel, `source: "archive"`. `{total, source, matched, entries (últimos ≤ 2.000 que passam)}`. Depois disso `devlog.filter` funciona igual |
+| `crash.list` | — | `{reports: [{path, name, process, size, modified}]}`, do mais novo ao mais velho. iOS: pasta de falhas do aparelho (todas as subpastas). Android: `/data/tombstones` quando o aparelho deixa ler, mais o buffer `crash` do logcat (uma falha por sequência do mesmo pid; `path` é `logcat-crash:<n>`, válido até a próxima listagem) |
+| `crash.pull` | `paths` (lista de 1 a 200 `path` do `crash.list`) | copia para `<logs>/falhas/<id>-<data>/`. `{folder, files}` |
+| `crash.read` | `path` | `{name, text (até 512 KB), truncated, format ("ips" ou "text")}` |
+| `logarchive.collect` | `minutes` (1 a 1440, padrão 30) | só iPhone. Extrai o `/var/db/diagnostics` dos últimos `minutes` num `.logarchive` em `<logs>/aparelho/` (`OsTraceService.collect`). Com o `unifiedlog_iterator` do pacote (`tools/ios/unifiedlog`, `MOBAILE_UNIFIEDLOG_PATH` ou PATH), converte para `.jsonl`, que `devlog.load` lê. `{path, bytes, converted, jsonl_path, count}`; `warning` quando a conversão falhou. Emite progresso; cancelável |
+| `bugreport.collect` | — | só Android (`adb bugreport`). `{path (.zip em <logs>/aparelho/), bytes}`. Emite progresso com o percentual do adb; cancelável |
+
 ### Geração de código
 
 | Método | Parâmetros | Devolve |
@@ -363,7 +410,7 @@ com `~`; o motor normaliza, confere tipo e tamanho (spec até 5 MB, log até
 | `report.spec` | `path` (spec-modelo `.json`) | resumo da spec: `path`, `projeto`, `versao_especificacao`, `plataforma`, `prints_dir`, `prints_dir_exists`, `fluxos` (lista ordenada de `{key, label}`), `cards`, `variants`, `sections` |
 | `report.audit` | `spec_path`, `source` (`session`: eventos que a escuta de Analytics capturou; `file`: um log), `log_path` (com `file`), `platform` (opcional; sem ele, a da spec) | `spec` (resumo), `platform`, `source`, `log_path`, `log_stats` (`total_lidos`, `da_plataforma`, `duplicados`, `uteis`), `summary` (`total`, `ok`, `divergent`, `missing`, `compliance_rate`, `extras`, `alerts`), `results` (uma por variação: `id`, `card_index`, `section`, `card_title`, `print_path`, `flow`, `flow_label`, `event`, `variation`, `status` = `ok`, `error` ou `missing`, `checks` com `field`, `expected`, `obtained` e `ok` (e `exported: false` quando o log é um export do GA4 que não traz o parâmetro: não conta como divergência, `ok` fica verdadeiro), `expected` (o que a variação espera, já com o fluxo aplicado: lista ordenada de `{key, value}` em texto; na não disparada é a única fonte dos valores), `matched` com `id`, `time`, `event_name` e `params`, `occurrences`, `older_divergent`, `older_divergences`, `ga_screen`, `note`, `divergences`, `block`), `extras` e `alerts` (`event`, `screen`, `flow_name`, `component`, `detail`, `count`), `observations`, `markdown`, `tsv` e, só quando o log é o TSV de uma exploração do GA4, `exported_fields` (os parâmetros que o arquivo traz; `firebase_screen` vira `ga_screen`). O log pode ser `.json`, `.txt`, `.log` ou `.tsv`. Guarda o relatório para `report.export` |
 | `report.export` | `directory` (opcional; sem ele, `~/Documents/Mo baile/Relatórios/<projeto>-<plataforma>-<data>`), `info` (opcional: objeto com `versao`, `conta`, `cooperativa` e `codigo_usuario`, todos texto e opcionais; os preenchidos aparecem no topo do HTML, junto à plataforma e à data) | grava `board_auditoria.excalidraw`, `relatorio_<projeto da spec>_<ios|android>_<dd-mm-aaaa>.html`, `relatorio_auditoria.md` e `relatorio_auditoria.tsv` do último `report.audit`. Devolve `directory` e `files` (`kind`, `name`, `path`, `bytes`) |
-| `report.import` | `prints_dir`, `projeto` (opcional), `platform`, `spec_path` (opcional; sem ele, `~/Documents/Mo baile/Specs/<projeto>.json`) | OCR local (Vision) dos prints dos cards e rascunho da spec, sem sobrescrever arquivo existente. Devolve `spec_path`, `review_path` (`.revisao.md`), `checklist_path` (`.checklist.md`: parâmetros esperados, dúvidas do OCR e um item por disparo a conferir), `spec` (resumo, ou `null` se o rascunho ainda não valida), `spec_error`, `review` (`print`, `event`, `doubts`) e `doubts_total` |
+| `report.import` | `prints_dir`, `projeto` (opcional), `platform`, `spec_path` (opcional; sem ele, `~/Documents/Mo baile/Specs/<projeto>.json`), `ocr_lines` (opcional, 3.34.0: `{print: [{t, x, y, w, h, c}]}`, caixa de 0 a 1 com `y` do topo; a chave é o caminho ou o nome do arquivo; o Windows manda o texto lido pelo Windows.Media.Ocr e o motor não chama o Vision) | OCR local (Vision no Mac, ou o texto de `ocr_lines`) dos prints dos cards e rascunho da spec, sem sobrescrever arquivo existente. Devolve `spec_path`, `review_path` (`.revisao.md`), `checklist_path` (`.checklist.md`: parâmetros esperados, dúvidas do OCR e um item por disparo a conferir), `spec` (resumo, ou `null` se o rascunho ainda não valida), `spec_error`, `review` (`print`, `event`, `doubts`) e `doubts_total` |
 | `report.checklist_export` | `checklist_path` (o `.checklist.md`, até 2 MB) ou `spec_path` (a spec aberta: usa o `.checklist.md` ao lado dela ou gera um da spec; não precisa de log), `directory` (opcional; sem ele, a pasta do `.md`) | grava `checklist_<nome>_<dd-mm-aaaa>.html`: arquivo único e offline no padrão do design system, com o que estiver marcado `[x]` no Markdown. Devolve `path`, `name`, `bytes`, `total` e `done` (itens marcados) |
 | `report.card` | `spec_path`, `card_index` (o `card_index` dos resultados, a partir de 0) | o card como está no JSON, para editar: `card_index`, `cards` (total), `secao`, `titulo`, `evento`, `print`, `params` (lista ordenada de `{key, value}`; `value` é o valor do JSON, texto ou não), `variacoes` (lista de listas de `{key, value}`), `obs` (texto, ou `null`), `obs_por_fluxo` (a `obs` é um objeto por fluxo e não vai para o formulário) e `params_por_fluxo` (chaves dos fluxos com parâmetros próprios) |
 | `report.card_update` | `spec_path`, `card_index`, `card` com os campos do formulário (`secao`, `titulo`, `evento`, `params`, `variacoes`, `obs`, no formato de `report.card`; campo ausente fica como estava) | grava o card na spec e devolve `spec` (resumo relido) e `card` (como `report.card`). Muda só o que o formulário mostra: o print, `por_fluxo`, `params_por_fluxo`, uma `obs` por fluxo e chaves desconhecidas ficam. Texto vazio tira a chave do JSON; evento vazio, parâmetro sem nome ou repetido e expressão regular inválida respondem `invalid_input` sem gravar. A spec inteira é validada antes, e o arquivo é trocado de uma vez |

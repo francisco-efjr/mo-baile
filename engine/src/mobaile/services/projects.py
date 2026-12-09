@@ -103,11 +103,41 @@ MIN_ENV_MASK = 6
 
 # Configurações globais do PyCharm, onde mora o caminho de cada SDK pelo nome
 # (`options/jdk.table.xml`). Só leitura, e só deste arquivo.
-PYCHARM_OPTIONS_BASE = Path.home() / "Library" / "Application Support" / "JetBrains"
+PYCHARM_OPTIONS_BASE = (
+    Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "JetBrains"
+    if compat.IS_WINDOWS else Path.home() / "Library" / "Application Support" / "JetBrains"
+)
 JDK_TABLE_MAX_BYTES = 4 * 1024 * 1024
 # Pythons da máquina oferecidos quando nada foi achado (`interpreter.candidates`).
 CANDIDATE_PYTHONS = ("/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3",
                      "~/.pyenv/shims/python3", "~/.asdf/shims/python3")
+
+
+def _windows_candidate_pythons() -> tuple[str, ...]:
+    """Instalações comuns do Python no Windows (python.org, Program Files, Scoop, pyenv-win).
+
+    Fica de fora o atalho da Microsoft Store em WindowsApps: ele abre a loja em
+    vez de rodar o Python.
+    """
+    bases = [compat.local_app_data() / "Programs" / "Python"]
+    for var in ("ProgramFiles", "ProgramFiles(x86)"):
+        if os.environ.get(var):
+            bases.append(Path(os.environ[var]))
+    achados: list[str] = []
+    for base in bases:
+        try:
+            pastas = sorted(base.glob("Python3*"), reverse=True)
+        except OSError:
+            continue
+        achados += [str(pasta / "python.exe") for pasta in pastas]
+    casa = Path.home()
+    achados.append(str(casa / "scoop" / "apps" / "python" / "current" / "python.exe"))
+    try:
+        achados += [str(v / "python.exe") for v in sorted((casa / ".pyenv" / "pyenv-win" / "versions").glob("3*"),
+                                                         reverse=True)]
+    except OSError:
+        pass
+    return tuple(achados)
 CANDIDATE_TIMEOUT_S = 4.0
 CANDIDATE_CACHE_S = 120.0
 _CANDIDATE_CODE = (
@@ -1039,11 +1069,13 @@ def _probe_python(caminho: str) -> dict[str, Any] | None:
             "behave": _str_or_none(dados.get("behave"))}
 
 
-def find_candidate_pythons(paths: Iterable[str] = CANDIDATE_PYTHONS) -> list[dict[str, Any]]:
+def find_candidate_pythons(paths: Iterable[str] | None = None) -> list[dict[str, Any]]:
     """Pythons que existem nesta máquina, com versão e behave. Cache curto; nunca roda o projeto."""
     with _candidate_lock:
         if _candidate_cache["items"] is not None and time.monotonic() - _candidate_cache["at"] < CANDIDATE_CACHE_S:
             return [dict(c) for c in _candidate_cache["items"]]
+    if paths is None:
+        paths = _windows_candidate_pythons() if compat.IS_WINDOWS else CANDIDATE_PYTHONS
     existentes: list[str] = []
     vistos: set[str] = set()
     for bruto in paths:
